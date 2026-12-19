@@ -1,0 +1,48 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, mkdir, copyFile, writeFile, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, dirname, resolve } from 'node:path'
+import { zipSync, unzipSync } from 'fflate'
+
+const pkg = JSON.parse(await readFile('package.json','utf8'))
+const name = 'AgentAtlas-' + pkg.version
+const portable = name + '-portable'
+const stage = await mkdtemp(join(tmpdir(),'agentatlas-package-'))
+const web = ['app.js','app.css','icon.svg'].map(f=>'dist/web/'+f)
+const docs = ['LICENSE.txt','dist/THIRD_PARTY_NOTICES.txt']
+const extFiles = ['assets/icon.png','dist/worker.cjs','dist/extension.cjs',...web,...docs]
+const zipFiles = ['Start-AgentAtlas.cmd','dist/worker.cjs','dist/server.cjs','dist/AgentAtlas.html','dist/web/index.html',
+  ...web, ...docs, 'examples/cache-visibility.jsonl']
+const release = resolve('release')
+await mkdir(release,{recursive:true})
+try {
+  for (const file of extFiles) {
+    await mkdir(dirname(join(stage,file)),{recursive:true})
+    await copyFile(file,join(stage,file))
+  }
+  const manifest = { ...pkg, files: [...extFiles, 'README.md','evidence.md'] }
+  for (const key of ['private','dependencies','devDependencies','scripts']) delete manifest[key]
+  await writeFile(join(stage,'package.json'),JSON.stringify(manifest,null,2))
+  await copyFile('docs/quickstart.md',join(stage,'README.md'))
+  await copyFile('docs/evidence.md',join(stage,'evidence.md'))
+  const vsix = join(release,name+'.vsix')
+  execFileSync(process.execPath,[resolve('node_modules/@vscode/vsce/vsce'),'package','--out',vsix,'--no-dependencies',
+    '--no-rewrite-relative-links'],{cwd:stage,stdio:'inherit',windowsHide:true})
+  const contents = unzipSync(await readFile(vsix))
+  const included = new Set([...extFiles,'package.json','readme.md','evidence.md'].map(f=>'extension/'+f))
+  const actual = Object.keys(contents).filter(k=>k.startsWith('extension/') && !k.endsWith('/'))
+  if (actual.some(f=>!included.has(f)) || actual.length !== included.size) throw new Error('扩展包内容与清单不符：'+actual.join(','))
+  const files = {}
+  for (const f of zipFiles) files[portable+'/'+f] = await readFile(f)
+  files[portable+'/README.md'] = await readFile('docs/quickstart.md')
+  files[portable+'/evidence.md'] = await readFile('docs/evidence.md')
+  const zipped = zipSync(files,{level:9})
+  const unzipped = unzipSync(zipped)
+  if (!Object.keys(files).every(key=>files[key].equals(unzipped[key]))) throw new Error('便携包解压校验失败。')
+  await writeFile(join(release,portable+'.zip'),zipped)
+  await copyFile('dist/AgentAtlas.html', join(release, name + '.html'))
+  console.log('Portable: ' + portable + '.zip · ' + Math.round(zipped.byteLength / 1024) + ' KiB')
+  console.log('Offline: ' + name + '.html')
+} finally {
+  await rm(stage,{recursive:true,force:true})
+}

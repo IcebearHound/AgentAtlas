@@ -1,0 +1,49 @@
+import { lstat } from 'node:fs/promises'
+import { Library, readPart } from './catalog.ts'
+import { WindowReader, type Position } from '../core/segments.ts'
+import { PROJECT_LIMIT, PROJECT_WINDOW, versionOf, type Request, type Response, type Segment } from '../core/types.ts'
+
+/** Only accepts handles returned by the catalog. No client-supplied filesystem paths. */
+export class Observer {
+  library: Library
+  private cache?: { key: string; reader: WindowReader; version: string }
+  constructor(root?: string, workspace?: string, trace?: string) { this.library = new Library(root, workspace, trace) }
+
+  async request(input: Request): Promise<Response> {
+    switch (input?.method) {
+      case 'catalog': return this.library.scan(input.archives === true)
+      case 'segment':
+        if (input.end != null && (!Number.isSafeInteger(input.end) || input.end <= 0)) throw new Error('无效的历史位置')
+        if (input.start != null && (!Number.isSafeInteger(input.start) || input.start < 0 || input.end != null)) throw new Error('无效的起始位置')
+        return this.segment(input.id, input.start != null ? { from: input.start } : input.end, input.version)
+      case 'project': {
+        if (!Array.isArray(input.ids) || !input.ids.length || input.ids.length > PROJECT_LIMIT) throw new Error('无效的项目范围')
+        const pages = []
+        for (const id of input.ids) {
+          pages.push(await this.segment(id, undefined, undefined, PROJECT_WINDOW).catch(() => null))
+        }
+        return pages
+      }
+      default: throw new Error('不支持的请求')
+    }
+  }
+
+  private async segment(id: string, position?: Position, version?: string, budget?: number): Promise<Segment | null> {
+    const item = this.library.map.get(id)
+    if (!item) throw new Error('找不到会话，请刷新会话列表。')
+    const { path, identity, session } = item
+    const info = await lstat(path).catch(() => null)
+    if (!info || !info.isFile() || [info.dev, info.ino, info.birthtimeMs].join(':') !== identity) {
+      throw new Error('会话文件已移动或归档，请刷新会话列表。')
+    }
+    const latest = { ...session, updated: Math.floor(info.mtimeMs), size: info.size }
+    const stamp = versionOf(latest)
+    if (stamp === version && position == null) return null
+    const key = id + ':' + identity
+    const reusable = this.cache?.key === key && position == null && !budget && version === this.cache.version
+    const reader = reusable ? this.cache!.reader : new WindowReader(id)
+    const data = await reader.get(latest, (at, n) => readPart(path, at, n), position, budget)
+    if (position == null && !budget) this.cache = { key, reader, version: stamp }
+    return data
+  }
+}

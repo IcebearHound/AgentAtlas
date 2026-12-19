@@ -1,0 +1,62 @@
+{
+  "name": "agentatlas",
+  "displayName": "AgentAtlas",
+  "version": "0.0.1",
+  "private": true,
+  "repository": { "type": "git", "url": "https://github.com/IcebearHound/AgentAtlas.git" },
+  "description": "从本机 Codex 对话重建探索树、回放证据，区分 Agent 触及的知识与自己确认掌握的概念。",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": { "node": ">=22.16.0", "vscode": "^1.106.0" },
+  "publisher": "agentatlas-local",
+  "icon": "assets/icon.png",
+  "main": "./dist/extension.cjs",
+  "extensionKind": ["ui"],
+  "categories": ["Visualization", "Machine Learning"],
+  "keywords": ["Codex", "Agent", "Exploration", "Knowledge", "Replay"],
+  "capabilities": { "untrustedWorkspaces": { "supported": false } },
+  "contributes": {
+    "commands": [
+      { "command": "agentatlas.open", "title": "打开探索工作台", "category": "AgentAtlas", "icon": "$(type-hierarchy)" },
+      { "command": "agentatlas.openTrace", "title": "跟踪 JSONL 会话", "category": "AgentAtlas", "icon": "$(pulse)" }
+    ],
+    "menus": {
+      "explorer/context": [
+        { "command": "agentatlas.openTrace", "when": "resourceScheme == file && !explorerResourceIsFolder && (resourceExtname == .jsonl || resourceExtname == .ndjson)", "group": "navigation@10" }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node dist/server.cjs",
+    "dev": "node scripts/build.mjs && node dist/server.cjs --open",
+    "check": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "test:e2e": "playwright test",
+    "package": "npm run build && node scripts/package.mjs",
+    "test:extension": "node scripts/test-extension.mjs",
+    "test:portable": "node --experimental-strip-types scripts/test-portable.mjs",
+    "verify": "npm run check && npm test && npm run build && npm run test:e2e"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.2.8",
+    "@fontsource/ibm-plex-mono": "^5.2.7",
+    "d3-hierarchy": "^3.1.2",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/d3-hierarchy": "^3.1.7",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/vscode": "^1.110.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.27.3",
+    "fflate": "^0.8.2",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3"
+  }
+}

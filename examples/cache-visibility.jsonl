@@ -1,0 +1,13 @@
+{"timestamp":"2023-11-14T22:13:20.000Z","type":"session_meta","payload":{"id":"sample-cache","cwd":"/examples/cache-demo","source":"desktop"}}
+{"timestamp":"2023-11-14T22:13:21.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}
+{"timestamp":"2023-11-14T22:13:21.000Z","type":"turn_context","payload":{"model":"codex-test","turn_id":"t1"}}
+{"timestamp":"2023-11-14T22:13:21.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"修复缓存可见性"}]}}
+{"timestamp":"2023-11-14T22:13:21.000Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"UserMessage","id":"id1","content":[{"type":"text","text":"修复缓存可见性"}]}}}
+{"timestamp":"2023-11-14T22:13:23.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"先检查缓存的过期规则。"}]}}
+{"timestamp":"2023-11-14T22:13:24.000Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"CommandExecution","id":"id4","command":["pwsh","-Command","cat src/cache.ts"],"exit_code":0,"status":"completed","aggregated_output":"done","duration":{"secs":1,"nanos":2000000}}}}
+{"timestamp":"2023-11-14T22:13:26.000Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"FileChange","id":"id6","changes":{"src/cache.ts":{"type":"update","unified_diff":"@@ -1 +1 @@\n-const ttl = 30\n+const ttl = 60"}},"status":"completed"}}}
+{"timestamp":"2023-11-14T22:13:30.000Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"CommandExecution","id":"id10","command":["pwsh","-Command","npm test -- cache.test.ts"],"exit_code":1,"status":"failed","aggregated_output":"FAIL · expected snapshot 2","duration":{"secs":1,"nanos":2000000}}}}
+{"timestamp":"2023-11-14T22:13:34.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"改用快照隔离缓存。"}]}}
+{"timestamp":"2023-11-14T22:13:36.000Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"FileChange","id":"id16","changes":{"src/cache.ts":{"type":"update","unified_diff":"@@ -2 +2 @@\n-return cache.get(key)\n+return cache.get(snapshot.id, key)"}},"status":"completed"}}}
+{"timestamp":"2023-11-14T22:13:41.000Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"CommandExecution","id":"id21","command":["pwsh","-Command","npm test -- cache.test.ts"],"exit_code":0,"status":"completed","aggregated_output":"PASS 2 tests","duration":{"secs":1,"nanos":2000000}}}}
+{"timestamp":"2023-11-14T22:13:43.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}

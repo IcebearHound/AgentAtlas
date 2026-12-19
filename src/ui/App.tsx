@@ -1,0 +1,382 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, ChevronsRight, CircleAlert, Download, FileJson, FolderClosed, GitCompareArrows, History, ListFilter, LoaderCircle, Network, PanelRightClose, PanelRightOpen, Search, Settings2, Upload, Workflow, X } from 'lucide-react'
+import { buildAtlas } from '../core/tree.ts'
+import { associate, forgetTerm, linkableChecks, marksFor, withMark } from '../core/frontier.ts'
+import { NO_TERMS, type ProjectTerm } from '../core/terms.ts'
+import { demoMarks } from '../core/demo.ts'
+import { projectHandle, type Branch, type CheckLinks, type Entry, type LinkEdits, type Mark, type Marks, type NodeStatus, type Session } from '../core/types.ts'
+import { caption, extension, recall, remember, standalone } from './bridge.ts'
+import { useSource } from './useSource.ts'
+import { Blank, Brand, size, type Detail, type DialogType, type View } from './shared.tsx'
+import { Replay, useReplay } from './Replay.tsx'
+import { Tree } from './Tree.tsx'
+import { Inspector } from './Evidence.tsx'
+import { Project, SegmentPicker, SessionPicker, type ProjectPosition } from './Sessions.tsx'
+import { Journal } from './Journal.tsx'
+import { FailureReview } from './FailureReview.tsx'
+import { BranchNotes, NoteEditor, type Notes } from './BranchNotes.tsx'
+import { CheckDialog, Knowledge } from './Knowledge.tsx'
+import { Terms } from './Terms.tsx'
+import { Compare, Export, FilterMenu, FindDialog, Preferences, RelationDialog, Revisit, type Settings } from './Dialogs.tsx'
+
+const defaultSettings: Settings = { theme: 'light', mini: true }
+const views = [
+  { key: 'tree', title: '探索树', icon: Workflow },
+  { key: 'knowledge', title: '知识边界', icon: Network },
+  { key: 'journal', title: '探索日志', icon: History },
+] as const
+const compactWidth = () => window.innerWidth < 900
+function mainChoice(nodes: Branch[], demo: boolean) {
+  if (demo) return nodes.find(n => n.id === 'isolate')?.id || nodes.at(-1)?.id
+  return nodes.findLast(n => n.entries.some(e => ['check', 'edit'].includes(e.kind) || e.result === 'error'))?.id || nodes.at(-1)?.id
+}
+function useSaved<T>(key: string, fallback: T, error: () => void): [T, (value: T) => void] {
+  const [memory, set] = useState<{ key: string; current: T }>(() => ({ key, current: recall(key, fallback) }))
+  if (memory.key !== key) {
+    set({ key, current: recall(key, fallback) })
+  }
+  useEffect(() => {
+    const sync = (e: Event) => {
+      const changed = (e as CustomEvent<string>).detail
+      if (!changed || changed === key) set({ key, current: recall(key, fallback) })
+    }
+    window.addEventListener('atlas:preference', sync)
+    return () => window.removeEventListener('atlas:preference', sync)
+  }, [key])
+  const update = (value: T) => {
+    set({ key, current: value })
+    if (!remember(key, value)) error()
+  }
+  return [memory.key === key ? memory.current : fallback, update]
+}
+
+export function App({ recover }: { recover: boolean }) {
+  const source = useSource(recover)
+  const { session, start, end, entries, warnings } = source.segment
+  const demo = session.source === 'demo'
+  const [view, setView] = useState<View>('tree')
+  const [modal, dialog] = useState<DialogType>(null)
+  const [project, overview] = useState<string>()
+  const [positions, keep] = useState(new Map<string, ProjectPosition>())
+  const [destination, locate] = useState<{ session: string; concept: string }>()
+  const [chosen, setChosen] = useState<string>()
+  const [detail, tab] = useState<Detail>('overview')
+  const [highlight, record] = useState<string>()
+  const [failureId, setFailure] = useState<string>()
+  const [conceptId, setConcept] = useState<string>()
+  const [inspecting, inspect] = useState(!compactWidth())
+  const [people, setPeople] = useState(false)
+  const [filter, filterBy] = useState<NodeStatus[]>([])
+  const [popover, pop] = useState(false)
+  const [pin, compare] = useState<string>()
+  const [pair, setPair] = useState<[string, string]>()
+  const [wide, focus] = useState(false)
+  const [dropping, drag] = useState(false)
+  const [toast, notify] = useState('')
+  const file = useRef<HTMLInputElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
+  const storageError = () => notify('仅本次生效：本地存储不可用。')
+  useEffect(() => {
+    window.addEventListener('atlas:storage-error', storageError)
+    return () => window.removeEventListener('atlas:storage-error', storageError)
+  }, [])
+  const [settings, setSettings] = useSaved<Settings>('settings', defaultSettings, storageError)
+  const [edits, correct] = useSaved<LinkEdits>('edits:' + session.id, {}, storageError)
+  const [notes, saveNotes] = useSaved<Notes>('notes:' + session.id, {}, storageError)
+  const [savedMarks, saveMarks] = useSaved<Marks>('marks', {}, storageError)
+  const [sample, saveSample] = useSaved<Marks>('sampleMarks', demoMarks, storageError)
+  const [vocabulary, saveTerms] = useSaved<Record<string, ProjectTerm[]>>('terms', {}, storageError)
+  const [checks, saveChecks] = useSaved<CheckLinks>('checks', {}, storageError)
+  const scope = session.scope || session.id
+  const terms = vocabulary[scope] || NO_TERMS
+  const marks = useMemo(() => demo ? sample : marksFor(savedMarks, scope), [demo, sample, savedMarks, scope])
+  const identity = session.id + '/' + start + (source.browsing ? ':' + end : '')
+  const player = useReplay(entries, identity, !!modal || project != null || !!pin || wide)
+  const atlas = useMemo(() => buildAtlas(player.visible, session, edits, terms, checks), [player.visible, session, edits, terms, checks])
+  const { nodes, concepts, byEntry } = atlas
+  const defaultNode = source.fromStart && !player.replaying ? (nodes[1] || nodes[0]).id :
+    source.live && !player.replaying && source.watch ? nodes.at(-1)?.id : mainChoice(nodes, demo)
+  const node = nodes.find(n => n.id === chosen) || nodes.find(n => n.id === defaultNode) || nodes[0]
+  const concept = concepts.find(c => c.id === conceptId) || concepts.find(c => c.quiz && marks[c.id]?.state !== 'known') || concepts[0]
+  const candidates = useMemo(() => view === 'knowledge' && concept ? linkableChecks(player.visible, concept) : [], [view, player.visible, concept])
+  const projectSessions = useMemo(() => project != null ? source.catalog.sessions.filter(s => projectHandle(s) === project) : [],
+    [source.catalog, project])
+  const projectScope = projectSessions[0]?.scope || projectSessions[0]?.id || ''
+  const loading = source.loading
+  const hasEvents = entries.length > 0
+  const watching = source.live && source.watch && !player.replaying
+  const away = watching && node?.id !== nodes.at(-1)?.id
+  const latest = () => { setChosen(undefined); tab('overview'); record(undefined); compare(undefined); filterBy([]) }
+  const toggleWatch = () => {
+    if (source.watch) setChosen(node?.id)
+    else latest()
+    source.follow(!source.watch)
+  }
+  const openModal = (type: DialogType) => { pop(false); dialog(type) }
+  const close = () => dialog(null)
+  const review = (failure?: Entry) => { setFailure(failure?.id); openModal('failures') }
+  const show = (id: string, which: Detail = 'overview', event?: string) => {
+    setChosen(id); tab(which); record(event); inspect(true)
+  }
+  const changeView = (v: View) => {
+    overview(undefined); setView(v); pop(false); compare(undefined)
+    if (v === 'knowledge' && !conceptId) setConcept(concept?.id)
+    if (v !== view) { inspect(!compactWidth()); focus(false) }
+  }
+  const goNode = (id: string, twice = false) => {
+    if (pin && !twice) {
+      if (pin === id) { notify('请选择另一个节点进行对比'); return }
+      setPair([pin, id]); compare(undefined); dialog('compare'); return
+    }
+    const n = nodes.find(n => n.id === id)
+    const target = twice ? n?.status !== 'failed' && n?.entries.some(e => e.diff) ? 'diff' : 'evidence' : 'overview'
+    changeView('tree'); show(id, target)
+  }
+  const goConcept = (id: string) => {
+    changeView('knowledge'); setConcept(id); inspect(true); focus(false)
+  }
+  const goEvidence = (e: Entry) => {
+    const n = byEntry.get(e.id)
+    if (n) { filterBy([]); changeView('tree'); show(n.id, 'evidence', e.id) }
+  }
+  const link = (id: string) => { show(id); openModal('relation') }
+  const mark = (id: string, value: Mark) => demo ? saveSample({ ...sample, [id]: value }) : saveMarks(withMark(savedMarks, scope, id, value))
+  const storeTerms = (next: ProjectTerm[], target?: string, deleted?: string) => {
+    saveTerms({ ...vocabulary, [scope]: next })
+    if (deleted) {
+      const linked = Object.keys(checks).filter(id => checks[id].includes(deleted))
+      if (linked.length) saveChecks(associate(checks, deleted, linked, new Set()))
+      if (demo) {
+        const updated = { ...sample }
+        delete updated[deleted]
+        saveSample(updated)
+      } else saveMarks(forgetTerm(savedMarks, scope, deleted))
+      if (conceptId === deleted) setConcept(undefined)
+    }
+    close()
+    if (target) goConcept(target)
+    notify(deleted ? '已移除项目术语和相关标注' : '术语已保存到本机')
+  }
+  const open = (s: Session, concept?: string) => {
+    close(); overview(undefined); changeView('tree'); resetView(); player.jump(null)
+    void source.open(s).then(ok => { if (ok && concept) locate({ session: s.id, concept }) })
+  }
+  const resetView = () => {
+    setChosen(undefined); setConcept(undefined); compare(undefined); setPair(undefined)
+    tab('overview'); record(undefined); inspect(!compactWidth()); filterBy([]); focus(false)
+  }
+  const importLog = async (input?: File) => {
+    close()
+    if (await source.importFile(input)) { overview(undefined); setView('tree'); resetView(); notify('已在本机解析会话') }
+  }
+  const upload = () => {
+    if (extension) { void importLog(); return }
+    file.current?.click()
+  }
+  const startCompare = () => {
+    if (!node) return
+    compare(pin ? undefined : node.id)
+    if (!pin && compactWidth()) inspect(false)
+  }
+  const expand = () => { focus(v => !v); if (!wide) inspect(false); else inspect(!compactWidth()) }
+  const hide = () => inspect(false)
+  const step = (i: number) => { player.jump(i); compare(undefined) }
+  const seek = (percent: number) => { close(); player.jump(null); resetView(); void source.seek(percent) }
+  const updateSettings = (s: Settings) => setSettings(s)
+  const runSearch = () => { if (project == null && hasEvents) openModal('search') }
+  const filterNodes = (values: NodeStatus[]) => {
+    filterBy(values)
+    if (values.length && (node?.isRoot || !values.includes(node?.status))) {
+      const match = nodes.findLast(n => !n.isRoot && values.includes(n.status))
+      if (match) { setChosen(match.id); tab('overview'); record(undefined) }
+    }
+  }
+  useEffect(() => { resetView() }, [identity])
+  useEffect(() => { if (source.pickFirst) openModal('switch') }, [source.pickFirst])
+  useEffect(() => {
+    if (!destination || loading || player.replaying) return
+    if (destination.session === session.id) {
+      if (concepts.some(c => c.id === destination.concept)) goConcept(destination.concept)
+      else notify('记录已变化，当前片段未找到该概念。')
+    }
+    locate(undefined)
+  }, [destination, identity, loading, player.replaying])
+  useEffect(() => {
+    if (!loading) caption(projectSessions[0]?.project || (demo ? '示例' : session.project))
+  }, [loading, session.project, demo, projectSessions])
+  useEffect(() => {
+    if (!player.replaying) {
+      setChosen(undefined); record(undefined); tab('overview')
+      return
+    }
+    if (!player.current) return
+    const n = byEntry.get(player.current.id)
+    setChosen(n?.id)
+    if (view === 'knowledge') setConcept(n?.concepts[0])
+    tab('overview'); record(undefined)
+  }, [player.replaying ? player.index : null])
+  useEffect(() => {
+    if (!watching || loading || project != null || modal || pin) return
+    let active = true
+    const accept = () => active && !document.hidden && !document.querySelector('dialog[open]')
+    const poll = () => { if (accept()) void source.tick(accept) }
+    const timer = window.setInterval(poll, 2500)
+    document.addEventListener('visibilitychange', poll)
+    poll()
+    return () => { active = false; clearInterval(timer); document.removeEventListener('visibilitychange', poll) }
+  }, [source.tick, watching, loading, modal, project, pin])
+  useEffect(() => {
+    const mq = matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => { document.documentElement.dataset.theme = settings.theme === 'system' ? mq.matches ? 'dark' : 'light' : settings.theme }
+    apply()
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
+  }, [settings.theme])
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => notify(''), 3000)
+    return () => clearTimeout(timer)
+  }, [toast])
+  useEffect(() => {
+    const dismiss = (e: PointerEvent) => { if (!popoverRef.current?.contains(e.target as Node)) pop(false) }
+    const keydown = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); runSearch(); return }
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === 'Escape') {
+        if (popover) pop(false)
+        else if (pin) compare(undefined)
+        else if (wide) expand()
+        else if (project != null) overview(undefined)
+        else if (inspecting) inspect(false)
+      }
+      if (project != null || !hasEvents) return
+      if (e.key === 'f' && view === 'tree') expand()
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault(); step(player.index + (e.key === 'ArrowLeft' ? -1 : 1))
+      }
+    }
+    window.addEventListener('keydown', keydown)
+    window.addEventListener('pointerdown', dismiss)
+    return () => { window.removeEventListener('keydown', keydown); window.removeEventListener('pointerdown', dismiss) }
+  })
+  const warn = [warnings.invalid ? `${warnings.invalid} 条无效记录` : '', warnings.oversized ? `${warnings.oversized} 条超长记录已略过` : '', warnings.partial ? '等待末行写入' : ''].filter(Boolean).join(' · ')
+  const segmented = !!source.older || !!source.newer || source.browsing
+  const [left, right] = (pair || []).map(id => nodes.find(n => n.id === id))
+  const title = project != null ? '项目总览' : session.title
+  return <BranchNotes.Provider value={notes}><main className={`app ${wide ? 'focus-mode' : ''} ${inspecting && view !== 'journal' && project == null && hasEvents ? 'inspecting' : ''}`}
+    onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); drag(true) } }}
+    onDragLeave={e => { if (!e.relatedTarget) drag(false) }}
+    onDrop={e => { e.preventDefault(); drag(false); const f = e.dataTransfer.files[0]; if (f) void importLog(f) }}>
+    <input type="file" ref={file} hidden accept=".jsonl,.ndjson,.json" onChange={e => {
+      const f = e.target.files?.[0]; if (f) void importLog(f); e.target.value = ''
+    }} />
+    {!wide && <header className="topbar">
+      <Brand /><i className="divider brand-divider" />
+      <div className="breadcrumb">
+        <button className="project-crumb" title={session.source === 'codex' && project == null ? '查看项目总览' : '选择项目'}
+          onClick={() => {
+            if (session.source === 'codex' && project == null) {
+              compare(undefined); overview(projectHandle(session)); void source.refresh(source.archives)
+            } else openModal('switch')
+          }}><FolderClosed size={17} /><span className="project-name">{projectSessions[0]?.project ?? session.project}</span></button>
+        <ChevronRight className="crumb-right" size={14} />
+        <button className="session-crumb" data-testid="switch" title="切换项目与会话" aria-label="切换项目与会话" onClick={() => openModal('switch')}>
+          <strong title={title}>{title}</strong><ChevronDown size={15} />
+        </button>
+      </div>
+      {demo && project == null && <span className="sample-badge">示例</span>}
+      <div className="top-actions">
+        {project == null && <button className={`connection ${watching || (demo && source.catalog.connected) ? 'connected' : ''}`}
+          title={source.live ? '仅切换本地增量读取，不影响 Codex 执行' : source.browsing ? '返回最新片段' : '选择本机 Codex 会话'}
+          onClick={() => source.live ? player.replaying ? player.jump(null) : toggleWatch() : source.browsing ? seek(100) : openModal('switch')}>
+          <i /><span>{source.live ? (player.replaying ? '历史回放' : watching ? '本地监听' : '暂停监听') :
+            source.browsing ? '历史片段' : source.catalog.connected ? '已连接 Codex' : standalone ? '离线模式' : '本地模式'}</span>
+        </button>}
+        <i className="divider" />
+        <button className="action" aria-label="导入" title="导入 Codex JSONL 或 JSON 快照" onClick={upload}><Upload /><span>导入</span></button>
+        {project == null && <button className="action" aria-label="导出" title="导出报告" disabled={!hasEvents} onClick={() => openModal('export')}><Download /><span>导出</span></button>}
+        <button className="icon" title="偏好设置" aria-label="偏好设置" onClick={() => openModal('settings')}><Settings2 /></button>
+      </div>
+    </header>}
+    {project == null && !wide && <div className="viewbar">
+      <nav aria-label="视图" className="view-tabs">
+        {views.map(({ key, icon: Icon, title }) => <button key={key} className={view === key ? 'current' : ''} aria-label={title} aria-current={view === key ? 'page' : undefined} onClick={() => changeView(key)}>
+          <Icon />{title}{key === 'knowledge' && concepts.length > 0 && <small>{concepts.length}</small>}</button>)}
+      </nav>
+      <div className="view-tools">
+        <button className="quick-search" title="搜索当前会话 (Ctrl K)" aria-label="搜索当前会话" onClick={runSearch} disabled={!hasEvents}><Search /><span>搜索</span><kbd>Ctrl K</kbd></button>
+        {view === 'tree' && <>
+          <div ref={popoverRef} className="filter-wrap">
+            <button className={`action ${filter.length || popover ? 'on' : ''}`} aria-label="筛选" title="按状态筛选" onClick={() => pop(!popover)}>
+              <ListFilter /><span>筛选</span>{!!filter.length && <b>{filter.length}</b>}</button>
+            {popover && <FilterMenu set={filterNodes} value={filter} nodes={nodes} />}
+          </div>
+          <button className={`action ${pin ? 'on' : ''}`} title="与当前节点对比" aria-label="对比节点" onClick={startCompare} disabled={nodes.length < 2}>
+            <GitCompareArrows /><span>对比</span></button>
+        </>}
+        {view !== 'journal' && <><i className="divider" />
+          <button className="icon" aria-label="切换详情面板" title="切换详情面板" onClick={() => inspect(!inspecting)}>{inspecting ? <PanelRightClose /> : <PanelRightOpen />}</button></>}
+      </div>
+    </div>}
+    {source.error && <div className="banner danger" role="alert"><CircleAlert size={15} />{source.error}
+      <button className="icon small" aria-label="关闭错误提示" onClick={() => source.setError('')}><X /></button></div>}
+    {project == null && (segmented || warn) && <div className="banner slice">
+      {source.older && <button className="text-button" disabled={loading} onClick={source.older}><ArrowLeft size={13} />更早</button>}
+      {segmented && <button className="text-button seek-file" aria-label="定位日志片段" disabled={loading}
+        title={`按文件位置跳转 · ${size(start)} – ${size(end)} / ${size(session.size)}`} onClick={() => openModal('seek')}>
+        定位片段<span>{size(start)} – {size(end)} / {size(session.size)}</span><ChevronDown size={14} /></button>}
+      {source.newer && <button className="text-button" disabled={loading} onClick={source.newer}>较新<ArrowRight size={13} /></button>}
+      {source.browsing && <button className="text-button" disabled={loading} onClick={() => seek(100)}>最新<ChevronsRight size={14} /></button>}
+      {warn && <span title={warn}>{warn}</span>}
+    </div>}
+    {project != null ? <Project key={project} sessions={projectSessions} open={open} close={() => overview(undefined)} refresh={() => source.refresh(source.archives)}
+      position={positions.get(project) || { page: 0, tab: 'overview' }}
+      move={p => keep(old => new Map(old).set(project, p))}
+      terms={vocabulary[projectScope] || NO_TERMS} checks={checks} marks={marksFor(savedMarks, projectScope)} /> :
+      <div className={`workspace ${view}`}>
+        {hasEvents ? <>
+          {view === 'tree' && <>
+            <Tree key={identity} nodes={nodes} focus={node?.id} select={goNode} relation={link} filter={filter} minimap={settings.mini} compare={pin} wide={wide} expand={expand} />
+            {inspecting && node && <Inspector key={node.id} atlas={atlas} node={node} detail={detail} tab={tab} close={hide}
+              select={id => { filterBy([]); goNode(id) }} concept={goConcept} onCompare={startCompare} revisit={() => openModal('revisit')}
+              compareWith={id => { compare(undefined); setPair([id, node.id]); openModal('compare') }}
+              relation={() => link(node.id)} initial={highlight} review={review} annotate={() => openModal('note')} jump={e => step(entries.indexOf(e))} />}
+          </>}
+          {view === 'knowledge' && <Knowledge atlas={atlas} current={concept} select={goConcept} marks={marks} update={mark} evidence={goEvidence} terms={() => openModal('terms')}
+            linkChecks={candidates.length ? () => openModal('checks') : undefined}
+            close={hide} open={inspecting} people={people} setPeople={setPeople} />}
+          {view === 'journal' && <Journal key={identity} fromStart={source.fromStart} entries={player.visible} atlas={atlas} select={goEvidence} review={review} concept={goConcept} jump={e => step(entries.indexOf(e))} seek={player.replaying} />}
+          {!wide && <Replay entries={entries} player={player} follow={source.watch} live={source.live} away={away} onWatch={away ? latest : toggleWatch} />}
+          {pin && <div className="compare-hint floating"><GitCompareArrows size={16} />请选择另一个节点，与 {nodes.find(n => n.id === pin)?.label} 对比
+            <button className="icon small" aria-label="取消对比" onClick={() => compare(undefined)}><X /></button></div>}
+        </> : <Blank icon={FileJson} title="当前片段没有可展示的事件" hint={segmented ? '使用上方的“定位片段”查看文件中的其他位置。' : '请检查文件格式，或选择其他会话。'}>
+          <button className="btn" onClick={() => openModal('switch')}>切换会话</button></Blank>}
+      </div>}
+    {loading && <div className="loading"><LoaderCircle className="spin" />正在读取本机记录…</div>}
+    {dropping && <div className="drop-zone"><Upload size={35} />松开即可导入 Codex 记录</div>}
+    {toast && <div className="toast" role="status">{toast}</div>}
+    {modal === 'switch' && <SessionPicker source={source} close={close} open={open} upload={upload} project={key => { close(); overview(key) }} />}
+    {modal === 'seek' && <SegmentPicker segment={source.segment} close={close} jump={seek} />}
+    {modal === 'settings' && <Preferences settings={settings} change={updateSettings} close={close} connected={source.catalog.connected}
+      trace={source.catalog.sessions[0]?.source === 'trace'} count={source.catalog.sessions.length}
+      reset={() => { setSettings(defaultSettings); correct({}); saveNotes({}); saveMarks({}); saveChecks({}); saveTerms({}); saveSample(demoMarks); source.follow(true); notify('已清除本地标注与偏好') }} />}
+    {modal === 'note' && node && <NoteEditor node={node} close={close} save={value => {
+      const next = { ...notes }
+      if (value) next[node.id] = value
+      else delete next[node.id]
+      saveNotes(next); close(); tab('overview')
+    }} />}
+    {modal === 'terms' && <Terms list={terms} session={session} entries={player.visible} atlas={atlas} initial={concept?.id} close={close} store={storeTerms} />}
+    {modal === 'checks' && concept && <CheckDialog key={concept.id} atlas={atlas} candidates={candidates} concept={concept} close={close}
+      store={selected => { saveChecks(associate(checks, concept.id, candidates.map(e => e.id), selected)); close() }} />}
+    {modal === 'search' && <FindDialog atlas={atlas} entries={player.visible} close={close} select={id => { filterBy([]); goNode(id) }} concept={goConcept} evidence={goEvidence} />}
+    {modal === 'failures' && <FailureReview atlas={atlas} entries={player.visible} initial={failureId} close={close}
+      go={e => { close(); goEvidence(e) }} />}
+    {modal === 'relation' && node?.link && <RelationDialog node={node} nodes={nodes} close={close} manual={!!edits[node.id]}
+      store={value => { const next = { ...edits }; if (value) next[node.id] = value; else delete next[node.id]; correct(next) }} />}
+    {modal === 'revisit' && node && <Revisit node={node} title={session.title} close={close} />}
+    {modal === 'compare' && left && right && <Compare a={left} b={right} atlas={atlas} close={close} change={(a,b) => setPair([a.id, b.id])} />}
+    {modal === 'export' && <Export segment={source.segment} atlas={atlas} marks={marks} cursor={player.index} close={close} toast={notify} />}
+  </main></BranchNotes.Provider>
+}

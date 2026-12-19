@@ -1,0 +1,13 @@
+node_modules/
+dist/
+release/
+.local/
+tmp/
+test-results/
+playwright-report/
+*.log
+.env*
+*.jsonl
+!examples/*.jsonl
+*.tsbuildinfo
+.DS_Store

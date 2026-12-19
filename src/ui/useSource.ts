@@ -1,0 +1,128 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { demo } from '../core/demo.ts'
+import { clean } from '../core/sanitize.ts'
+import { WindowReader, type Position } from '../core/segments.ts'
+import { EMPTY_CATALOG, brief, projectHandle, versionOf, type Catalog, type Segment, type Session } from '../core/types.ts'
+import { extension, pick, recall, remember, request, standalone } from './bridge.ts'
+
+const errorMessage = (error: unknown) => error instanceof Error ? error.message : '读取失败，请重试。'
+export function useSource(recover: boolean) {
+  const [catalog, setCatalog] = useState<Catalog>(EMPTY_CATALOG)
+  const [segment, setSegment] = useState<Segment>(demo)
+  const [position, setPosition] = useState<Position>()
+  const [imports, setImports] = useState<Session[]>([])
+  const [watch, setWatch] = useState(() => recall('watch', true))
+  const [loading, setLoading] = useState(!standalone && !recover)
+  const [error, setError] = useState('')
+  const [archives, setArchives] = useState(false)
+  const [scanning, setScanning] = useState(false)
+  const [pickFirst, showPicker] = useState(false)
+  const generation = useRef(0)
+  const scanSeq = useRef(0)
+  const files = useRef(new Map<string, File>())
+  const current = useRef(segment)
+  const refresh = useCallback(async (archive: boolean) => {
+    if (standalone) return EMPTY_CATALOG
+    const seq = ++scanSeq.current
+    setArchives(archive)
+    setScanning(true)
+    try {
+      const cat = await request<Catalog>({ method: 'catalog', archives: archive })
+      if (seq === scanSeq.current) setCatalog(cat)
+      return cat
+    } catch (e) { setError(errorMessage(e)); return EMPTY_CATALOG }
+    finally { if (seq === scanSeq.current) setScanning(false) }
+  }, [])
+  const activate = useCallback((data: Segment, history?: Position, selected = true) => {
+    setSegment(data)
+    current.current = data
+    setPosition(history)
+    setError('')
+    if (selected && (data.session.source === 'codex' || data.session.source === 'demo')) remember('last', data.session.id)
+    if (data.session.source === 'import') setImports(a => [data.session, ...a.filter(s => s.id !== data.session.id)])
+  }, [])
+  const open = useCallback(async (session: Session, position?: Position) => {
+    const seq = ++generation.current
+    setLoading(true)
+    setError('')
+    try {
+      let result: Segment
+      const file = files.current.get(session.id)
+      if (session.source === 'demo') result = demo
+      else if (file) {
+        const reader = new WindowReader(session.id)
+        result = await reader.get(session, async (at, n) => new Uint8Array(await file.slice(at, at + n).arrayBuffer()), position)
+      } else result = await request<Segment>({ method: 'segment', id: session.id,
+        start: typeof position === 'object' ? position.from : undefined, end: typeof position === 'number' ? position : undefined })
+      if (seq !== generation.current) return false
+      if (result.session.source === 'import' && !result.entries.length && !result.start && position == null)
+        throw new Error('没有识别到公开事件。请选择 Codex rollout、CLI 事件流，或带有完整事件的 App Server 记录。')
+      activate(result, position)
+      return true
+    } catch (e) {
+      if (seq === generation.current) setError(errorMessage(e))
+      return false
+    } finally { if (seq === generation.current) setLoading(false) }
+  }, [activate])
+  useEffect(() => {
+    if (standalone || recover) return
+    const initial = generation.current
+    refresh(false).then(cat => {
+      if (initial !== generation.current) return
+      const last = recall<string>('last', '')
+      const query = new URLSearchParams(location.search)
+      const desired = query.get('session')
+      const preferred = cat.sessions.find(s => s.id === cat.preferred)
+      const saved = cat.sessions.find(s => s.id === last)
+      const target = desired ? cat.sessions.find(s => s.thread === desired || s.id === desired) :
+        preferred?.source === 'trace' || query.has('preferred') || (extension && (!saved || !preferred || projectHandle(saved) !== projectHandle(preferred))) ? preferred :
+          saved || (last === 'demo' ? undefined : preferred)
+      if (target && !query.has('demo')) void open(target)
+      else {
+        setLoading(false)
+        if (!target && (desired || query.has('preferred'))) setError('本机索引中未找到目标，请点左上角选择其他项目或会话。')
+        else if (!target && !query.has('demo') && last !== 'demo' && cat.sessions.length) showPicker(true)
+      }
+    })
+  }, [open, refresh, recover])
+  const importFile = async (file?: File) => {
+    if (file) {
+      if (!/\.(jsonl|ndjson|json)$/i.test(file.name)) { setError('只支持 .jsonl、.ndjson 或 .json 文件。'); return false }
+      const filename = clean(file.name, 256)
+      const id = 'import:' + filename + ':' + file.lastModified + ':' + file.size
+      files.current.set(id, file)
+      const session: Session = { id, source: 'import', document: /\.json$/i.test(file.name), title: brief(filename, 100), size: file.size, project: '手动导入', cwd: '手动导入', updated: file.lastModified }
+      const ok = await open(session)
+      if (!ok) files.current.delete(id)
+      return ok
+    }
+    try {
+      const handle = await pick()
+      if (handle) return open({ id: handle, source: 'import', title: '', size: 0, project: '', cwd: '', updated: 0 })
+    } catch (e) { setError(errorMessage(e)) }
+    return false
+  }
+  const browsing = position != null
+  const live = ['codex','trace'].includes(segment.session.source) && !segment.session.archived && !browsing
+  const busy = useRef(false)
+  const tick = useCallback(async (accept: () => boolean) => {
+    if (busy.current) return
+    const seq = generation.current
+    const session = current.current.session
+    if (session.source !== 'codex' && session.source !== 'trace') return
+    busy.current = true
+    try {
+      const result = await request<Segment | null>({ method: 'segment', id: session.id, version: versionOf(session) })
+      if (seq === generation.current && accept() && result) activate(result, undefined, false)
+    } catch (e) {
+      if (seq === generation.current && accept()) { setError(errorMessage(e)); setWatch(false) }
+    } finally { busy.current = false }
+  }, [activate])
+  const follow = useCallback((value: boolean) => { setWatch(value); remember('watch', value) }, [])
+  return { segment, catalog, live, watch, follow, tick, loading, pickFirst, error, setError, archives, scanning, refresh, open, imports, importFile,
+    browsing, fromStart: typeof position === 'object',
+    older: segment.start > 0 ? () => open(segment.session, segment.start) : undefined,
+    newer: segment.end < segment.session.size ? () => open(segment.session, { from: segment.end }) : undefined,
+    seek: (percent: number) => open(segment.session, percent >= 100 ? undefined : { from: Math.floor(segment.session.size * percent / 100) }) }
+}
+export type Source = ReturnType<typeof useSource>

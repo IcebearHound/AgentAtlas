@@ -1,0 +1,5 @@
+AgentAtlas
+
+This local project has not been assigned a public distribution license.
+Bundled third-party components and fonts retain their respective licenses;
+see dist/THIRD_PARTY_NOTICES.txt.
