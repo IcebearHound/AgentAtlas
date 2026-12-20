@@ -1,3 +1,5 @@
+import type { DirectionPage } from './directionFacts.ts'
+
 /** Allowed, displayable facts. Raw protocol objects never cross the adapter boundary. */
 export type Action = 'task' | 'note' | 'plan' | 'read' | 'edit' | 'check' | 'run' | 'revert' | 'search' | 'tool' | 'summary' | 'end'
 export type Result = 'observed' | 'pending' | 'ok' | 'error' | 'stopped'
@@ -16,6 +18,8 @@ export interface Entry {
   result: Result
   title: string
   text?: string
+  /** A reply to a structured question is a decision inside a task, not a new objective. */
+  choice?: boolean
   command?: string
   /** Command working directory when explicitly recorded; not inferred from the project. */
   cwd?: string
@@ -71,9 +75,10 @@ export interface Catalog {
 }
 export type Request =
   | { method: 'catalog'; archives?: boolean }
+  | { method: 'directions'; id: string; from: number; until: number }
   | { method: 'segment'; id: string; start?: number; end?: number; version?: string }
   | { method: 'project'; ids: string[] }
-export type Response = Catalog | Segment | (Segment | null)[] | null
+export type Response = Catalog | Segment | (Segment | null)[] | DirectionPage | null
 
 export type NodeStatus = 'passed' | 'failed' | 'active' | 'observed' | 'proposal' | 'stopped'
 export interface Link {

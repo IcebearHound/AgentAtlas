@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { demo } from '../core/demo.ts'
 import { clean } from '../core/sanitize.ts'
 import { WindowReader, type Position } from '../core/segments.ts'
+import { readDirectionPage, type DirectionPage } from '../core/directionFacts.ts'
 import { EMPTY_CATALOG, brief, projectHandle, versionOf, type Catalog, type Segment, type Session } from '../core/types.ts'
 import { currentThread, extension, panel, pick, recall, remember, request, standalone } from './bridge.ts'
 
@@ -143,6 +144,11 @@ export function useSource(recover: boolean) {
     return false
   }
   const browsing = position != null
+  const earlierDirections = useCallback((s: Session, from: number, until: number) => {
+    const file = files.current.get(s.id)
+    if (file) return readDirectionPage(s, async (at, n) => new Uint8Array(await file.slice(at, at + n).arrayBuffer()), from, until)
+    return request<DirectionPage>({ method: 'directions', id: s.id, from, until })
+  }, [])
   const live = ['codex','trace'].includes(segment.session.source) && !segment.session.archived && !browsing
   const busy = useRef(false)
   const tick = useCallback(async (accept: () => boolean) => {
@@ -159,7 +165,7 @@ export function useSource(recover: boolean) {
     } finally { busy.current = false }
   }, [activate])
   const follow = useCallback((value: boolean) => { setWatch(value); remember('watch', value) }, [])
-  return { segment, catalog, live, watch, follow, tick, loading, pickFirst, error, setError, archives, scanning, refresh, open, imports, importFile, waiting, matchThread,
+  return { segment, catalog, live, watch, follow, tick, loading, pickFirst, error, setError, archives, scanning, refresh, open, imports, importFile, waiting, matchThread, earlierDirections,
     browsing, fromStart: typeof position === 'object',
     older: segment.start > 0 ? () => open(segment.session, segment.start) : undefined,
     newer: segment.end < segment.session.size ? () => open(segment.session, { from: segment.end }) : undefined,

@@ -20,9 +20,10 @@ function status(v: unknown, fallback: Result): Result {
 function message(role: string, text: string, phase: unknown): Fragment | undefined {
   if (role !== 'user' && role !== 'assistant') return
   const body = role === 'user' ? userText(text) : clean(text, 5000)
-  if (!body) return
+  if (!body || role === 'assistant' && /^::browser-complete\{[^\n]*\}$/.test(body)) return
   const kind = role === 'user' ? 'task' : compact(phase) === 'finalanswer' ? 'summary' : 'note'
-  return { kind, title: headline(body) || '消息', text: body, result: 'observed' }
+  return { kind, title: headline(body) || '消息', text: body, result: 'observed',
+    choice: role === 'user' && text.trim().startsWith('<send_user_message_question_reply>') || undefined }
 }
 function decodeItem(item: Obj): Fragment | undefined {
   const kind = compact(item.type)

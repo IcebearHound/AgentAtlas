@@ -43,7 +43,7 @@ export function FailureReview({ atlas, entries, initial, go, close }: {
       <MoveRight size={19} />
       {trail ? card(trail.next, trail.match === 'command' ? '同命令重试' : '同文件检查') :
         <article className="review-empty"><ShieldAlert size={23} /><strong>本段未见对应重试</strong>
-          <p>在当前进度内，未找到相同命令或指向同一文件的后续检查。可以在探索树中手动对比其他尝试。</p></article>}
+          <p>在当前进度内，未找到相同命令或指向同一文件的后续检查。可以在执行树中手动对比其他尝试。</p></article>}
     </div>
     {trail && <>
       <p className="muted-copy">{trail.match === 'command'

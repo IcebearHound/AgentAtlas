@@ -99,7 +99,18 @@ test('command classification is anchored; empty grep is not a failed test', () =
   assert.equal(command('pytest-export --summary',0).kind,'run')
   assert.equal(command(['python','-c','npm test'],0).kind,'run')
   assert.equal(command('npx tsx --test tests/cli.test.ts',0).kind,'check')
+  assert.equal(command('node --experimental-strip-types --test tests/example.test.ts > results.log; Get-Content results.log',0).kind,'run')
+  assert.equal(command('python -m pytest; echo done',0).kind,'run')
+  assert.equal(command('node --test tests/example.test.ts',0).kind,'check')
   assert.equal(command('npm run test:e2e').kind,'check')
+})
+test('public script titles do not expose wrapper code or structured question metadata', () => {
+  const records=decode(
+    item(2,'McpToolCall',{tool:'js',arguments:{title:'检查搜索栏',code:'privateBody()'}}),
+    item(3,'DynamicToolCall',{tool:'js',arguments:{code:'privateBody()'}}),
+    message(4,'<send_user_message_question_reply>\nnot valid\n</send_user_message_question_reply>','user'))
+  assert.deepEqual(records.map(e=>e.title),['检查搜索栏','运行脚本'])
+  assert.doesNotMatch(JSON.stringify(records), /privateBody|not valid/)
 })
 test('command paths keep Unicode, absolute prefixes, and quoted directory names',()=>{
   assert.deepEqual(filesIn('cat "D:\\源码 目录\\缓存.ts" /tmp/API/新規.py app/事务.rs:15'),['D:\\源码 目录\\缓存.ts','/tmp/API/新規.py','app/事务.rs'])

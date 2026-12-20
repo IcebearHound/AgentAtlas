@@ -34,7 +34,18 @@ export function userText(raw: string) {
   const s = raw.trim()
   if (/^(?:#\s*AGENTS\.md instructions|<(?:environment_context|permissions|system|developer|instructions|turn_aborted|skills_instructions|collaboration_mode|user_instructions)(?:\s|>)|#\s*Context from my IDE:\s*$)/i.test(s)) return ''
   const request = /(?:^|\n)#*\s*(?:My request(?: for Codex)?|我的请求)\s*:\s*\n?/i.exec(s)
-  return clean(request ? s.slice(request.index + request[0].length) : s, 5000)
+  const body = (request ? s.slice(request.index + request[0].length) : s).trim()
+  if (body.startsWith('<send_user_message_question_reply>')) {
+    const data = body.match(/^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/)?.[1]
+    if (!data) return ''
+    try {
+      const replies = JSON.parse(data)
+      if (!Array.isArray(replies)) return ''
+      const answers = replies.map(r => typeof r?.answer === 'string' ? clean(r.answer, 800) : '').filter(Boolean)
+      return answers.length ? '用户选择：' + answers.join('；') : ''
+    } catch { return '' }
+  }
+  return clean(body.replace(/<image\s+name=[^>]*>(?:\s*<\/image>)?|<\/image>/gi, ''), 5000)
 }
 export function headline(text: string) {
   const line = text.split(/\n/).find(l => l.trim() && !/^```/.test(l.trim())) ?? text

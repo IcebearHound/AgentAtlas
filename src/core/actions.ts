@@ -53,7 +53,7 @@ export function command(raw: unknown, exit?: number, output?: unknown, cwd?: unk
   const primary = cmd.replace(/^(?:(?:cd|set-location|pushd)\s+[^;|\n&]+(?:;|&&)\s*|\$env:\w+\s*=\s*(?:'[^'\n]*'|"[^"\n]*"|[\w./-]+)\s*;\s*|(?:[\w_]+=\S+\s+)|&\s*)+/i, '')
   const lines = primary.split(/[\n;]|&&/).map(l => l.trim()).filter(Boolean)
   const line = lines[0] || ''
-  const separate = lines.length > 1 && !/^(?:@["']|<<|\$|python3? -|node -|node <<)/.test(line)
+  const separate = lines.length > 1 && !/^(?:@["']|<<|\$|(?:python3?|node) -(?:\s|$)|node <<)/.test(line)
   const files = filesIn(cmd)
   let kind: Action = 'run'
   let title = line || '执行命令'
@@ -151,6 +151,10 @@ export function tool(name: string, args: Obj, input?: string): Fragment {
       return command(args.command ?? args.cmd, undefined, undefined, args.cwd || args.workdir)
     case 'applypatch': return change(undefined, input ?? args.patch ?? args.input)
     case 'updateplan': return plan(args.plan, args.explanation)
+    case 'js': case 'mcpcuarepljs': case 'mcpnoderepljs':
+      return { kind: 'tool', title: brief(clean(args.title) || '运行脚本', 88) }
+    case 'requestuserinputasync': return { kind: 'tool', title: '请用户确认选择' }
+    case 'sendmessagetouserasync': return { kind: 'tool', title: '向用户说明进展' }
     case 'websearch': case 'webrun': return { kind: 'search', title: brief('检索 ' + (clean(args.query) || '外部资料'), 88) }
     case 'readfile': case 'viewimage': {
       const f = clean(args.path ?? args.file_path, 400)

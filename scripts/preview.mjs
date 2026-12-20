@@ -15,6 +15,7 @@ try {
   page.on('console', m => { if (m.type() === 'error') console.error(m.text().slice(0, 320)) })
   await page.goto(url)
   await page.locator('.loading').waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: '执行树', exact: true }).click()
   await page.locator('.branch-hit').first().waitFor({ timeout: 10000 })
   await page.evaluate(() => document.fonts.ready)
   async function snap(name, width, height) {
@@ -37,7 +38,7 @@ try {
       await snap('review')
       await page.keyboard.press('Escape')
     }
-    await page.getByRole('button', { name: '探索树' }).first().click()
+    await page.getByRole('button', { name: '执行树', exact: true }).click()
     if (url === offline) {
       await page.locator('.metric-link').click()
       await snap('compare')

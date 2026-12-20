@@ -10,6 +10,7 @@ import { ACTIONS, Badge, Blank, Dialog, elapsed, formatTime, RELATIONS, SOURCES,
 import { Diff } from './Evidence.tsx'
 import { searchEntries } from './Journal.tsx'
 
+declare const ATLAS_VERSION: string
 type Close = { close: () => void }
 export function FindDialog({ atlas, entries, select, concept, evidence, close }: Close & {
   atlas: Atlas; entries: Entry[]; select: (id: string) => void; concept: (id: string) => void; evidence: (e: Entry) => void
@@ -194,12 +195,12 @@ export function Preferences({ close, settings, change, connected, trace, count, 
     <div className="setting"><div><b>外观</b><small>选择工作台主题</small></div><select aria-label="界面主题" value={settings.theme}
       onChange={e => change({ ...settings, theme: e.target.value as Settings['theme'] })}>
       <option value="light">浅色</option><option value="dark">深色</option><option value="system">{panel ? '跟随 Codex' : '跟随系统'}</option></select></div>
-    <label className="setting"><div><b>画布小地图</b><small>在探索树右下角显示位置概览</small></div><input type="checkbox" checked={settings.mini} onChange={e => change({ ...settings, mini: e.target.checked })} /></label>
+    <label className="setting"><div><b>画布小地图</b><small>在执行树右下角显示位置概览</small></div><input type="checkbox" checked={settings.mini} onChange={e => change({ ...settings, mini: e.target.checked })} /></label>
     <div className="setting"><div><b>{panel ? 'Codex 对话面板' : standalone ? '离线文件版' : trace ? '独立事件流' : connected ? `已识别 ${count} 个本地会话` : '未连接本地会话'}</b>
       <small>{panel ? '按对话 ID 匹配本机记录。切换后，点击定位图标返回本对话。' : standalone ? 'JSONL 在浏览器内解析。' : trace ? '只跟踪指定的 JSONL 文件，不扫描会话目录。' : '从 CODEX_HOME 或 ~/.codex/sessions 只读加载，不上传记录。'}</small></div><ShieldCheck size={19} /></div>
     <div className="help-text">
-      <h4>怎么看这张图</h4>
-      <p>探索树按公开说明、编辑、检查与重试分组。连线表示推断的上下游关系，点线可查看依据或校正。检查通过只对应具体命令。虚线节点是尚未执行的计划。</p>
+      <h4>AgentAtlas {ATLAS_VERSION} · 读图说明</h4>
+      <p>方向图从公开请求、方案和检查中归纳目标与取舍。点进展可核对原始记录。执行树按编辑、检查与重试分组，点连线可校正关系。通过只对应具体检查，虚线表示未执行的计划。</p>
       <p>知识图按本地规则识别概念。连线表示同一节点内共现，线越粗，共现越多。掌握程度由你自评，保存在当前浏览器或扩展中。</p>
       <p>拖动画布或节点，滚轮缩放。双击失败节点看证据。Ctrl K 搜索，F 专注，← / → 逐条回放。</p>
     </div>

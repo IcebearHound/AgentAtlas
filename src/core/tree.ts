@@ -67,13 +67,13 @@ function infer(entries: Entry[], session: Session): Branch[] {
   let previous: Entry | undefined
   for (const e of entries) {
     if (e === first) { previous = e; continue }
-    if (e.kind === 'task') {
+    if (e.kind === 'task' && !e.choice) {
       task = create(e, { parent: root.id, relation: 'CHILD_OF', provenance: 'record', reason: '同一会话中的后续用户请求，独立保留本轮记录。' })
       current = task
       previous = e
       continue
     }
-    if (e.kind === 'end' || e.kind === 'summary') {
+    if (e.choice || e.kind === 'end' || e.kind === 'summary') {
       current.entries.push(e)
       previous = e
       continue

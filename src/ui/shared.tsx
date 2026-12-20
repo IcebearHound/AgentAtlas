@@ -6,7 +6,7 @@ import { Activity, ArrowLeftRight, BadgeCheck, Binary, BookOpen, BrainCircuit, C
   TestTubeDiagonal, Timer, UserRound, Wrench, X, type LucideIcon } from 'lucide-react'
 import { isAction, type Action, type Branch, type EvidenceLevel, type Mastery, type NodeStatus, type Provenance, type Relation } from '../core/types.ts'
 
-export type View = 'tree' | 'knowledge' | 'journal'
+export type View = 'directions' | 'tree' | 'knowledge' | 'journal'
 export type Detail = 'overview' | 'evidence' | 'diff'
 export type DialogType = 'switch' | 'settings' | 'relation' | 'revisit' | 'compare' | 'search' | 'export' | 'terms' | 'checks' | 'failures' | 'seek' | 'note' | null
 

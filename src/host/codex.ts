@@ -17,6 +17,7 @@ const id = z.string().regex(/^[\w-]{22}$/)
 const read = z.strictObject({ request: z.discriminatedUnion('method', [
   z.strictObject({ method: z.literal('current') }),
   z.strictObject({ method: z.literal('catalog'), archives: z.boolean().optional() }),
+  z.strictObject({ method: z.literal('directions'), id, from: z.int().nonnegative(), until: z.int().positive() }),
   z.strictObject({ method: z.literal('segment'), id, start: z.int().nonnegative().optional(),
     end: z.int().positive().optional(), version: z.string().max(80).optional() }),
   z.strictObject({ method: z.literal('project'), ids: z.array(id).min(1).max(PROJECT_LIMIT) }),
@@ -35,7 +36,7 @@ serveStdio(() => {
   const reader = new PanelReader()
   // Entrypoints are invoked with {}. Do not populate the transcript with local data.
   server.registerTool(PANEL_TOOL, {
-    title: 'AgentAtlas', icons, description: '在当前对话中打开探索树、知识边界和探索日志。',
+    title: 'AgentAtlas', icons, description: '查看整条对话的探索方向、方案取舍与验证结果，回到执行证据和知识边界。',
     inputSchema: z.strictObject({}), annotations,
     _meta: {
       ui: { resourceUri: PANEL_URI, visibility: ['app'], entrypoints },

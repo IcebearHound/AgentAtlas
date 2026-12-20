@@ -1,6 +1,6 @@
 import type { Branch, Entry } from './types.ts'
 
-interface Measure { label: string; value: number; unit: string; event: Entry }
+interface Measure { label: string; value: number; unit: string; event: Entry; excerpt: string }
 export interface Comparison { label: string; left: Measure; right: Measure; change: number }
 export interface Trail {
   previous: Branch
@@ -62,7 +62,7 @@ export function repetitions(nodes: Branch[], selected: Branch): Trail | undefine
 }
 
 const pattern = /\b(p50|p90|p95|p99|recall(?:@\d+)?|precision(?:@\d+)?|accuracy|f1|auc|loss|throughput|qps)\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)\s*(ms|µs|us|s|%|qps|req\/s|ops\/s)?(?=$|[\s·;,)])/gi
-function measures(node: Branch) {
+export function measures(node: Pick<Branch,'entries'>) {
   const result = new Map<string, Measure>()
   for (const e of node.entries) {
     if (!e.output || !['check','run'].includes(e.kind) || !['ok','error'].includes(e.result)) continue
@@ -83,7 +83,7 @@ function measures(node: Branch) {
         unit = 'ms'
       }
       const key = label.toLowerCase() + ':' + unit
-      if (!seen.has(key)) result.set(key, { label, unit, value, event: e })
+      if (!seen.has(key)) result.set(key, { label, unit, value, event: e, excerpt: qualifier + m[0].trim() })
       seen.add(key)
     }
   }

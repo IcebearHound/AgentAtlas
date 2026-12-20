@@ -7,6 +7,10 @@ import { demoMarks } from '../core/demo.ts'
 import { projectHandle, type Branch, type CheckLinks, type Entry, type LinkEdits, type Mark, type Marks, type NodeStatus, type Session } from '../core/types.ts'
 import { caption, extension, panel, recall, remember, standalone } from './bridge.ts'
 import { useSource } from './useSource.ts'
+import { useDirections } from './useDirections.ts'
+import { Directions, RouteExport } from './Directions.tsx'
+import type { Reference } from '../core/directionFacts.ts'
+import { Route } from 'lucide-react'
 import { Blank, Brand, size, type Detail, type DialogType, type View } from './shared.tsx'
 import { Replay, useReplay } from './Replay.tsx'
 import { Tree } from './Tree.tsx'
@@ -20,8 +24,10 @@ import { Terms } from './Terms.tsx'
 import { Compare, Export, FilterMenu, FindDialog, Preferences, RelationDialog, Revisit, type Settings } from './Dialogs.tsx'
 
 const defaultSettings: Settings = { theme: panel ? 'system' : 'light', mini: true }
+const initialView = (s: Session): View => s.source === 'demo' ? 'tree' : 'directions'
 const views = [
-  { key: 'tree', title: '探索树', icon: Workflow },
+  { key: 'directions', title: '方向图', icon: Route },
+  { key: 'tree', title: '执行树', icon: Workflow },
   { key: 'knowledge', title: '知识边界', icon: Network },
   { key: 'journal', title: '探索日志', icon: History },
 ] as const
@@ -55,7 +61,11 @@ export function App({ recover }: { recover: boolean }) {
   const { session, start, end, entries, warnings } = source.segment
   const waiting = source.waiting
   const demo = session.source === 'demo' && !waiting
-  const [view, setView] = useState<View>('tree')
+  const [view, setView] = useState<View>(() => initialView(session))
+  const routes = view === 'directions'
+  const [routeSearch, searchRoutes] = useState(false)
+  const [routeId, selectRoute] = useState<string>()
+  const [targetEntry, seekEvidence] = useState<string>()
   const [modal, dialog] = useState<DialogType>(null)
   const [project, overview] = useState<string>()
   const [positions, keep] = useState(new Map<string, ProjectPosition>())
@@ -92,7 +102,8 @@ export function App({ recover }: { recover: boolean }) {
   const terms = vocabulary[scope] || NO_TERMS
   const marks = useMemo(() => demo ? sample : marksFor(savedMarks, scope), [demo, sample, savedMarks, scope])
   const identity = session.id + '/' + start + (source.browsing ? ':' + end : '')
-  const player = useReplay(entries, identity, !!modal || project != null || !!pin || wide)
+  const player = useReplay(entries, identity, !!modal || project != null || !!pin || wide || routes)
+  const book = useDirections(source, player.visible, routes && !waiting && project == null, player.replaying)
   const atlas = useMemo(() => buildAtlas(player.visible, session, edits, terms, checks), [player.visible, session, edits, terms, checks])
   const { nodes, concepts, byEntry } = atlas
   const defaultNode = source.fromStart && !player.replaying ? (nodes[1] || nodes[0]).id :
@@ -104,7 +115,7 @@ export function App({ recover }: { recover: boolean }) {
     [source.catalog, project])
   const projectScope = projectSessions[0]?.scope || projectSessions[0]?.id || ''
   const loading = source.loading
-  const hasEvents = !waiting && entries.length > 0
+  const hasEvents = !waiting && (entries.length > 0 || routes && start > 0)
   const watching = source.live && source.watch && !player.replaying
   const away = watching && node?.id !== nodes.at(-1)?.id
   const latest = () => { setChosen(undefined); tab('overview'); record(undefined); compare(undefined); filterBy([]) }
@@ -121,6 +132,7 @@ export function App({ recover }: { recover: boolean }) {
   }
   const changeView = (v: View) => {
     overview(undefined); setView(v); pop(false); compare(undefined)
+    searchRoutes(false)
     if (v === 'knowledge' && !conceptId) setConcept(concept?.id)
     if (v !== view) { inspect(!compactWidth()); focus(false) }
   }
@@ -139,6 +151,20 @@ export function App({ recover }: { recover: boolean }) {
   const goEvidence = (e: Entry) => {
     const n = byEntry.get(e.id)
     if (n) { filterBy([]); changeView('tree'); show(n.id, 'evidence', e.id) }
+  }
+  const reveal = async (ref: Reference) => {
+    const present = player.visible.find(e => e.id === ref.id)
+    if (present) { goEvidence(present); return }
+    const offset = Number(ref.id.slice(session.id.length + 1))
+    if (!ref.id.startsWith(session.id + ':') || !Number.isSafeInteger(offset) || offset < 0 || offset >= start) {
+      notify('未能定位原始事件，请刷新方向图。')
+      return
+    }
+    if (await source.open(session, { from: offset })) seekEvidence(ref.id)
+  }
+  const fullRoute = () => {
+    if (source.browsing) void source.open(session)
+    player.jump(null)
   }
   const link = (id: string) => { show(id); openModal('relation') }
   const mark = (id: string, value: Mark) => demo ? saveSample({ ...sample, [id]: value }) : saveMarks(withMark(savedMarks, scope, id, value))
@@ -159,7 +185,7 @@ export function App({ recover }: { recover: boolean }) {
     notify(deleted ? '已移除项目术语和相关标注' : '术语已保存到本机')
   }
   const open = (s: Session, concept?: string) => {
-    close(); overview(undefined); changeView('tree'); resetView(); player.jump(null)
+    close(); overview(undefined); changeView(initialView(s)); resetView(); player.jump(null)
     void source.open(s).then(ok => { if (ok && concept) locate({ session: s.id, concept }) })
   }
   const resetView = () => {
@@ -168,7 +194,7 @@ export function App({ recover }: { recover: boolean }) {
   }
   const importLog = async (input?: File) => {
     close()
-    if (await source.importFile(input)) { overview(undefined); setView('tree'); resetView(); notify('已在本机解析会话') }
+    if (await source.importFile(input)) { changeView('directions'); resetView(); notify('已在本机解析会话') }
   }
   const upload = () => {
     if (extension) { void importLog(); return }
@@ -177,7 +203,7 @@ export function App({ recover }: { recover: boolean }) {
   const returnToThread = async () => {
     close()
     if (await source.matchThread(waiting ? 'boot' : 'return')) {
-      overview(undefined); changeView('tree'); resetView(); player.jump(null)
+      overview(undefined); changeView('directions'); resetView(); player.jump(null)
     }
   }
   const startCompare = () => {
@@ -190,7 +216,12 @@ export function App({ recover }: { recover: boolean }) {
   const step = (i: number) => { player.jump(i); compare(undefined) }
   const seek = (percent: number) => { close(); player.jump(null); resetView(); void source.seek(percent) }
   const updateSettings = (s: Settings) => setSettings(s)
-  const runSearch = () => { if (project == null && hasEvents) openModal('search') }
+  const runSearch = () => {
+    if (project == null && hasEvents) {
+      if (routes) searchRoutes(v => !v)
+      else openModal('search')
+    }
+  }
   const filterNodes = (values: NodeStatus[]) => {
     filterBy(values)
     if (values.length && (node?.isRoot || !values.includes(node?.status))) {
@@ -199,6 +230,16 @@ export function App({ recover }: { recover: boolean }) {
     }
   }
   useEffect(() => { resetView() }, [identity])
+  useEffect(() => {
+    setView(initialView(session)); searchRoutes(false); selectRoute(undefined)
+  }, [session.id])
+  useEffect(() => {
+    if (!targetEntry || loading || player.replaying) return
+    const target = player.visible.find(e => e.id === targetEntry)
+    if (target) goEvidence(target)
+    else notify('原始记录已变化，无法定位这条证据。')
+    seekEvidence(undefined)
+  }, [targetEntry, identity, loading, player.replaying])
   useEffect(() => { if (source.pickFirst) openModal('switch') }, [source.pickFirst])
   useEffect(() => {
     if (!destination || loading || player.replaying) return
@@ -261,7 +302,7 @@ export function App({ recover }: { recover: boolean }) {
         else if (project != null) overview(undefined)
         else if (inspecting) inspect(false)
       }
-      if (project != null || !hasEvents) return
+      if (project != null || !hasEvents || routes) return
       if (e.key === 'f' && view === 'tree') expand()
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault(); step(player.index + (e.key === 'ArrowLeft' ? -1 : 1))
@@ -313,7 +354,7 @@ export function App({ recover }: { recover: boolean }) {
         </button>}
         <i className="divider" />
         <button className="action" aria-label="导入" title="导入 Codex JSONL 或 JSON 快照" onClick={upload}><Upload /><span>导入</span></button>
-        {project == null && <button className="action" aria-label="导出" title="导出报告" disabled={!hasEvents} onClick={() => openModal('export')}><Download /><span>导出</span></button>}
+        {project == null && <button className="action" aria-label="导出" title={routes ? '导出方向摘要' : '导出报告'} disabled={!hasEvents || routes && book.pending} onClick={() => openModal('export')}><Download /><span>导出</span></button>}
         <button className="icon" title="偏好设置" aria-label="偏好设置" onClick={() => openModal('settings')}><Settings2 /></button>
       </div>
     </header>}
@@ -333,13 +374,13 @@ export function App({ recover }: { recover: boolean }) {
           <button className={`action ${pin ? 'on' : ''}`} title="与当前节点对比" aria-label="对比节点" onClick={startCompare} disabled={nodes.length < 2}>
             <GitCompareArrows /><span>对比</span></button>
         </>}
-        {view !== 'journal' && <><i className="divider" />
+        {!routes && view !== 'journal' && <><i className="divider" />
           <button className="icon" aria-label="切换详情面板" title="切换详情面板" onClick={() => inspect(!inspecting)}>{inspecting ? <PanelRightClose /> : <PanelRightOpen />}</button></>}
       </div>
     </div>}
     {source.error && <div className="banner danger" role="alert"><CircleAlert size={15} />{source.error}
       <button className="icon small" aria-label="关闭错误提示" onClick={() => source.setError('')}><X /></button></div>}
-    {project == null && (segmented || warn) && <div className="banner slice">
+    {project == null && !routes && (segmented || warn) && <div className="banner slice">
       {source.older && <button className="text-button" disabled={loading} onClick={source.older}><ArrowLeft size={13} />更早</button>}
       {segmented && <button className="text-button seek-file" aria-label="定位日志片段" disabled={loading}
         title={`按文件位置跳转 · ${size(start)} – ${size(end)} / ${size(session.size)}`} onClick={() => openModal('seek')}>
@@ -363,7 +404,10 @@ export function App({ recover }: { recover: boolean }) {
             <button className="btn primary" onClick={() => openModal('switch')}>选择会话</button>
             <button className="btn" onClick={returnToThread}>重新匹配</button>
           </div>}
-        </Blank> : hasEvents ? <>
+        </Blank> : hasEvents && routes ? <Directions key={session.id} book={book} inspect={reveal}
+          complete={!source.browsing && !player.replaying} reset={fullRoute}
+          following={source.live ? watching : undefined} toggle={toggleWatch} queryOpen={routeSearch}
+          closeSearch={() => searchRoutes(false)} chosen={routeId} select={selectRoute} /> : hasEvents ? <>
           {view === 'tree' && <>
             <Tree key={identity} nodes={nodes} focus={node?.id} select={goNode} relation={link} filter={filter} minimap={settings.mini} compare={pin} wide={wide} expand={expand} />
             {inspecting && node && <Inspector key={node.id} atlas={atlas} node={node} detail={detail} tab={tab} close={hide}
@@ -380,7 +424,7 @@ export function App({ recover }: { recover: boolean }) {
             <button className="icon small" aria-label="取消对比" onClick={() => compare(undefined)}><X /></button></div>}
         </> : attached && !segmented && source.live && !source.error ?
           <Blank icon={MessageSquareText} title="本对话还没有可展示的事件"
-            hint={watching ? '发出消息或执行操作后，探索树会自动更新。' : '已暂停读取本对话的新记录。'}>
+            hint={watching ? '发出消息或执行操作后，方向图会自动更新。' : '已暂停读取本对话的新记录。'}>
             {!watching && <button className="btn primary" onClick={toggleWatch}>跟随最新</button>}
           </Blank> :
           <Blank icon={FileJson} title="当前片段没有可展示的事件" hint={segmented ? '使用上方的“定位片段”查看文件中的其他位置。' : '请检查文件格式，或选择其他会话。'}>
@@ -410,6 +454,7 @@ export function App({ recover }: { recover: boolean }) {
       store={value => { const next = { ...edits }; if (value) next[node.id] = value; else delete next[node.id]; correct(next) }} />}
     {modal === 'revisit' && node && <Revisit node={node} title={session.title} close={close} />}
     {modal === 'compare' && left && right && <Compare a={left} b={right} atlas={atlas} close={close} change={(a,b) => setPair([a.id, b.id])} />}
-    {modal === 'export' && <Export segment={source.segment} atlas={atlas} marks={marks} cursor={player.index} close={close} toast={notify} />}
+    {modal === 'export' && (routes ? <RouteExport book={book} close={close} toast={notify} /> :
+      <Export segment={source.segment} atlas={atlas} marks={marks} cursor={player.index} close={close} toast={notify} />)}
   </main></BranchNotes.Provider>
 }

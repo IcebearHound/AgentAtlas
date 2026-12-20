@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { chromium, expect } from '@playwright/test'
 import { unzipSync } from 'fflate'
 import { browserChannel } from './browser.ts'
-import { cmd, encode, trace } from '../tests/fixtures.ts'
+import { cmd, encode, message, row, trace } from '../tests/fixtures.ts'
 import { PANEL_TOOL, PANEL_URI, READ_TOOL, PACKET_KEY } from '../src/core/panel.ts'
 
 // A real local Codex app-server with an empty profile. No account, chat messages,
@@ -106,6 +106,7 @@ try {
   assert.equal(initial.threadState,'pending')
   assert.deepEqual(initial.sessions,[])
   assert.equal((await call(READ_TOOL,{request:{method:'segment',id:'../../config.toml'}})).isError,true)
+  assert.equal((await call(READ_TOOL,{request:{method:'directions',id:'../../config.toml',from:0,until:1}})).isError,true)
   // Exercise the real HTML in a narrow sandbox. Only the iframe host is emulated;
   // tools/call requests go through the live Codex API above.
   browser = await chromium.launch({channel:browserChannel})
@@ -152,7 +153,11 @@ try {
   },{html:contents[0].text,tool,activation})
   const p=page.frameLocator('iframe')
   const action=name=>p.getByRole('button',{name,exact:true})
-  const shot=async name=>{if(process.env.ATLAS_PREVIEW) await page.screenshot({animations:'disabled',path:join(process.env.ATLAS_PREVIEW,'panel-'+name+'.png')})}
+  const shot=async name=>{
+    if(!process.env.ATLAS_PREVIEW) return
+    await p.locator('body').evaluate(async()=>{ await document.fonts.ready; await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))) })
+    await page.screenshot({animations:'disabled',path:join(process.env.ATLAS_PREVIEW,'panel-'+name+'.png')})
+  }
   try {
     await expect(p.getByText('正在等待本对话的记录')).toBeVisible()
     await expect(p.locator('body')).not.toContainText('不要自动打开的同目录会话')
@@ -166,6 +171,16 @@ try {
     await expect(p.locator('.thread-match')).toHaveText('本对话')
     await expect(p.getByText('本对话还没有可展示的事件')).toBeVisible()
     await appendFile(current, encode(events.slice(1)))
+    await expect(action('方向图')).toHaveAttribute('aria-current','page')
+    await expect(p.locator('.route-goal')).toHaveCount(1,{timeout:10000})
+    await expect(p.locator('.option-head h4')).toHaveText(['先检查缓存的过期规则','改用快照隔离缓存'])
+    await expect(p.locator('.goal-top')).not.toContainText('npm test')
+    await expect(p.locator('.route-option').first()).toContainText('expected snapshot 2')
+    await expect(p.locator('.route-option').last()).toContainText('增加参数 snapshot.id')
+    await shot('directions')
+    await action('收起全部').click()
+    await expect(p.locator('.fork-title')).toHaveText(['先检查缓存的过期规则','改用快照隔离缓存'])
+    await action('执行树').click()
     await expect(p.locator('.outline-row')).toHaveCount(4,{timeout:10000})
     console.log('PASS: waits for the host thread even with a newer sibling; no unrelated fallback or model-visible evidence.')
   } catch(e){
@@ -218,6 +233,59 @@ try {
   await action('导出').click()
   await action('导出 Markdown').click()
   await expect(p.getByLabel('报告内容')).toHaveValue(/本轮缓存诊断/)
+  await action('关闭弹窗').click()
+  // Outgrow the detailed window, including when the oldest goal is not in it.
+  await appendFile(current,encode([
+    message(56,'缓存已经按事务快照隔离，跨版本读取检查通过。'),
+    ...Array.from({length:5000},(_,i)=>row(57+i,'event_msg',{type:'ignored'})),
+    message(5060,'把向量查询的 P95 延迟降到 50 ms 以内。','user'),
+    message(5061,'先试降低搜索宽度。'),
+    cmd(5062,'./bench --sample 5000',0,'P95: 78 ms  Recall@10: 91.2%'),
+    message(5063,'召回率只有 91.2%，不满足 95% 的要求，已排除。改用批量读取向量 ID。'),
+    cmd(5064,'./bench --sample 5000',0,'P95: 38 ms  Recall@10: 97.8%'),
+    message(5065,'实测 P95 从 126 ms 降到 38 ms，召回率保持在 97.8%。'),
+    message(5066,'增加并发回归测试。','user'),
+    message(5067,'我加了快照一致性检查。'),
+    message(5068,'我补了队列压力测试。'),
+    message(5069,'并发写入下的 400 项断言已全部通过。'),
+    cmd(5070,'npm test -- regress',0,'400 assertions · 0 failed'),
+    message(5071,'高峰期查询仍会超时。我要验证线程池是否是瓶颈。','user'),
+    message(5072,'我会固定并发数，对比队列等待时间和实际查询耗时。'),
+  ]))
+  await action('方向图').click()
+  await expect(p.locator('.route-goal')).toHaveCount(4,{timeout:15000})
+  await expect(p.locator('.focus-scope')).toHaveText('完整对话')
+  await expect(p.locator('.route-focus')).toContainText('高峰期查询仍会超时')
+  await expect(p.locator('.route-focus')).toContainText('对比队列等待时间')
+  await expect(p.locator('.goal-top').first()).toContainText('修复缓存可见性')
+  await expect(p.locator('.goal-top').nth(1)).toContainText('已排除')
+  await expect(p.locator('.goal-top').nth(1)).toContainText('38 ms')
+  await expect(p.locator('.goal-stages')).toContainText('快照一致性检查')
+  await expect(p.locator('.route-board')).not.toContainText('npm test')
+  await action('偏好设置').click()
+  await expect(p.getByRole('dialog')).toContainText('AgentAtlas ' + version)
+  await action('关闭弹窗').click()
+  await page.setViewportSize({width:660,height:970})
+  await shot('routes')
+  await action('搜索当前会话').click()
+  await p.getByPlaceholder('搜索目标、方案、取舍或结果').fill('批量读取')
+  await expect(p.locator('.route-goal')).toHaveCount(1)
+  await action('关闭方向搜索').click()
+  await action('导出').click()
+  const notes = p.getByRole('textbox',{name:'方向摘要'})
+  await expect(notes).toHaveValue(/修复缓存可见性[\s\S]+不满足 95%[\s\S]+验证线程池/)
+  await expect(notes).not.toHaveValue(/npm test|verify\.js|ignored/)
+  await action('关闭弹窗').click()
+  await p.locator('.goal-top').first().click()
+  await p.locator('.route-request').first().click()
+  await expect(p.locator('.record[open] .original')).toHaveText('修复缓存可见性')
+  await action('方向图').click()
+  await expect(p.locator('.focus-scope')).toHaveText('截至历史片段')
+  await expect(p.locator('.route-board')).not.toContainText('线程池')
+  await action('回到全程').click()
+  await expect(p.locator('.route-goal')).toHaveCount(4)
+  await expect(p.locator('.focus-scope')).toHaveText('完整对话')
+  console.log('PASS: live direction map, full history across 5,000 records, pivots, search, focused export and cross-window evidence.')
   assert.deepEqual(errors,[])
   assert.deepEqual(network,[])
   console.log('PASS: isolated frame, host themes, project matrix, return, review, knowledge, compressed updates and report fallback.')
