@@ -1,11 +1,13 @@
-import type { Request, Response } from '../core/types.ts'
+import type { Catalog, Request, Response } from '../core/types.ts'
 
+declare const ATLAS_PANEL: boolean
 type Extra = { method: 'save'; name: string; content: string } | { method: 'copy'; text: string } | { method: 'pick' }
   | { method: 'preferences/read' } | { method: 'preferences/write'; key: string; value: string } | { method: 'preferences/clear' }
 declare function acquireVsCodeApi(): { postMessage: (message: unknown) => void }
 const api = typeof acquireVsCodeApi !== 'undefined' ? acquireVsCodeApi() : undefined
 export const extension = !!api
-export const standalone = !extension && location.protocol === 'file:'
+export const panel = ATLAS_PANEL
+export const standalone = !extension && !panel && location.protocol === 'file:'
 const prefs = new Map<string,string>()
 export async function loadPreferences() {
   if (!api) return
@@ -38,6 +40,7 @@ async function host<T>(request: Request | Extra) {
   })
 }
 export async function request<T extends Response>(args: Request): Promise<T> {
+  if (ATLAS_PANEL) return (await import('./panel.ts')).readPanel(args) as Promise<T>
   if (api) return host<T>(args)
   if (standalone) throw new Error('离线文件版请手动导入 JSONL。')
   const res = await fetch('/api', { method: 'POST', headers: { 'content-type': 'application/json', 'x-agentatlas': 'local' }, body: JSON.stringify(args) })
@@ -45,9 +48,14 @@ export async function request<T extends Response>(args: Request): Promise<T> {
   if (!res.ok) throw new Error(json?.error || '请从本机启动器重新打开 AgentAtlas。')
   return json.data
 }
+export async function currentThread(): Promise<Catalog> {
+  if (ATLAS_PANEL) return (await import('./panel.ts')).readPanel({ method: 'current' }) as Promise<Catalog>
+  throw new Error('只能在 Codex 面板中定位当前对话。')
+}
 export const pick = () => host<string | null>({ method: 'pick' })
 export const caption = (name: string) => api?.postMessage({ id: ++seq, request: { method: 'caption', name } })
 export async function save(name: string, content: string) {
+  if (ATLAS_PANEL) return (await import('./panel.ts')).download(name, content)
   if (api) return host<boolean>({ method: 'save', name, content })
   const el = document.createElement('a')
   const url = URL.createObjectURL(new Blob([content], { type: name.endsWith('json') ? 'application/json' : 'text/markdown;charset=utf-8' }))
@@ -64,7 +72,7 @@ export async function copy(text: string) {
 }
 export function recall<T>(key: string, fallback: T): T {
   try {
-    const raw = api ? prefs.get(key) : localStorage.getItem('agentatlas:' + key)
+    const raw = api || prefs.has(key) ? prefs.get(key) : localStorage.getItem('agentatlas:' + key)
     return raw == null ? fallback : JSON.parse(raw) ?? fallback
   } catch { return fallback }
 }
@@ -74,17 +82,23 @@ export function remember(key: string, value: unknown) {
     if (api) {
       prefs.set(key, json)
       void host({ method: 'preferences/write', key, value: json }).catch(storageError)
-    } else localStorage.setItem('agentatlas:' + key, json)
+    } else {
+      // Some hosts disable site storage. Keep annotations across switches within this tab.
+      try { localStorage.setItem('agentatlas:' + key, json); prefs.delete(key) }
+      catch { prefs.set(key, json); return false }
+    }
     return true
   }
   catch { return false }
 }
 export function clearMemory() {
+  prefs.clear()
   if (api) {
-    prefs.clear()
     void host({ method: 'preferences/clear' }).catch(storageError)
   } else {
-    const keys = Object.keys(localStorage).filter(k => k.startsWith('agentatlas:'))
-    for (const key of keys) localStorage.removeItem(key)
+    try {
+      const keys = Object.keys(localStorage).filter(k => k.startsWith('agentatlas:'))
+      for (const key of keys) localStorage.removeItem(key)
+    } catch { storageError() }
   }
 }

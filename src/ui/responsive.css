@@ -100,6 +100,9 @@
   .project-tabs button{flex:1;min-width:0}
 }
 @media(max-width:475px){
+  .thread-match{font-size:11px;padding:4px 6px}
+  .thread-match.back>span{display:none}
+  .thread-match.back{width:30px}
   .view-tabs button svg,.back-live svg,.map-actions button[aria-label=切换布局],.queue>svg:last-child,.speed:has(+.back-live){display:none}
   .view-tabs{gap:9px}.viewbar{gap:4px}.view-tools .action,.view-tools .icon,.quick-search{width:27px}
   .view-tools svg,.view-tools .icon svg,.view-tools .action svg,.quick-search svg{width:15px;height:15px}

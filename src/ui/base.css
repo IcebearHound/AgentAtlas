@@ -119,6 +119,9 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;margin:0;accent-color
 .breadcrumb strong{font-weight:600}
 .crumb-right{color:var(--edge)}
 .sample-badge{padding:2px 7px;flex:none;border-radius:5px;background:var(--tint);color:var(--deep);font-size:11px;font-weight:550}
+.thread-match{display:inline-flex;align-items:center;flex:none;gap:4px;white-space:nowrap;color:var(--green);background:var(--green-bg);padding:4px 7px;border-radius:6px;font-size:12px;font-weight:550}
+.thread-match.back{color:var(--primary);background:var(--tint);min-height:29px}
+.thread-match.back:hover{background:var(--lavender);color:var(--ink)}
 .top-actions,.view-tools,.connection,.view-tabs{display:flex;align-items:center;gap:4px}
 .top-actions{margin-left:auto}
 .top-actions .icon{margin-left:4px}

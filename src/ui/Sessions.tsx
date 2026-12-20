@@ -5,7 +5,7 @@ import { PROJECT_LIMIT, projectHandle, type CheckLinks, type Marks, type Segment
 import { buildAtlas } from '../core/tree.ts'
 import { threadFamilies } from '../core/families.ts'
 import { Blank, Dialog, shortDate, size, STATUS } from './shared.tsx'
-import { request, standalone } from './bridge.ts'
+import { panel, request, standalone } from './bridge.ts'
 import type { Source } from './useSource.ts'
 import { ProjectMatrix } from './ProjectMatrix.tsx'
 import type { ProjectTerm } from '../core/terms.ts'
@@ -58,7 +58,7 @@ export function SessionPicker({ source, close, open, upload, project }: {
         {list.map(s => <button key={s.id} className={`session-row ${s.id === segment.session.id ? 'current' : ''}`}
           title={`${s.title}\n${s.cwd}\n${s.thread || ''}`} onClick={() => open(s)}>
           <span className="file-icon">{s.archived ? <Archive /> : s.parentThread ? <GitFork /> : <MessageSquare />}</span>
-          <span className="grow"><strong>{s.title}</strong><small>{s.project} · {size(s.size)} {s.archived ? '· 已归档' : ''} {s.parentThread ? s.parentKind === 'fork' ? '· 派生对话' : '· 子会话' : ''}</small></span>
+          <span className="grow"><strong>{s.title}</strong><small>{panel && catalog.preferred === s.id && '本对话 · '}{s.project} · {size(s.size)} {s.archived ? '· 已归档' : ''} {s.parentThread ? s.parentKind === 'fork' ? '· 派生对话' : '· 子会话' : ''}</small></span>
           {s.id === segment.session.id ? <Check className="check" size={16} /> : null}
           <time>{shortDate(s.updated)}</time>
         </button>)}

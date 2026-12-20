@@ -3,7 +3,7 @@ import { demo } from '../core/demo.ts'
 import { clean } from '../core/sanitize.ts'
 import { WindowReader, type Position } from '../core/segments.ts'
 import { EMPTY_CATALOG, brief, projectHandle, versionOf, type Catalog, type Segment, type Session } from '../core/types.ts'
-import { extension, pick, recall, remember, request, standalone } from './bridge.ts'
+import { currentThread, extension, panel, pick, recall, remember, request, standalone } from './bridge.ts'
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '读取失败，请重试。'
 export function useSource(recover: boolean) {
@@ -13,6 +13,7 @@ export function useSource(recover: boolean) {
   const [imports, setImports] = useState<Session[]>([])
   const [watch, setWatch] = useState(() => recall('watch', true))
   const [loading, setLoading] = useState(!standalone && !recover)
+  const [waiting, setWaiting] = useState(panel && !recover)
   const [error, setError] = useState('')
   const [archives, setArchives] = useState(false)
   const [scanning, setScanning] = useState(false)
@@ -34,11 +35,12 @@ export function useSource(recover: boolean) {
     finally { if (seq === scanSeq.current) setScanning(false) }
   }, [])
   const activate = useCallback((data: Segment, history?: Position, selected = true) => {
+    setWaiting(false)
     setSegment(data)
     current.current = data
     setPosition(history)
     setError('')
-    if (selected && (data.session.source === 'codex' || data.session.source === 'demo')) remember('last', data.session.id)
+    if (selected && !panel && (data.session.source === 'codex' || data.session.source === 'demo')) remember('last', data.session.id)
     if (data.session.source === 'import') setImports(a => [data.session, ...a.filter(s => s.id !== data.session.id)])
   }, [])
   const open = useCallback(async (session: Session, position?: Position) => {
@@ -64,8 +66,34 @@ export function useSource(recover: boolean) {
       return false
     } finally { if (seq === generation.current) setLoading(false) }
   }, [activate])
+  // A panel belongs to a specific host thread. Never guess from recency or localStorage.
+  const matchThread = useCallback(async (mode: 'boot' | 'poll' | 'return' = 'return') => {
+    const seq = ++generation.current
+    const scan = ++scanSeq.current
+    if (mode !== 'poll') setLoading(true)
+    setError('')
+    try {
+      const cat = await currentThread()
+      if (seq !== generation.current || scan !== scanSeq.current) return false
+      const target = cat.sessions.find(s => s.id === cat.preferred)
+      if (!target && mode === 'return') {
+        setError('暂时无法匹配本对话。请从会话列表选择本地记录。')
+        return false
+      }
+      setCatalog(cat)
+      setArchives(false)
+      if (target) return await open(target)
+    } catch (e) {
+      if (seq === generation.current) setError(errorMessage(e))
+    } finally {
+      if (seq === generation.current) setLoading(false)
+    }
+    return false
+  }, [open])
+
   useEffect(() => {
     if (standalone || recover) return
+    if (panel) { void matchThread('boot'); return }
     const initial = generation.current
     refresh(false).then(cat => {
       if (initial !== generation.current) return
@@ -84,7 +112,19 @@ export function useSource(recover: boolean) {
         else if (!target && !query.has('demo') && last !== 'demo' && cat.sessions.length) showPicker(true)
       }
     })
-  }, [open, refresh, recover])
+  }, [open, refresh, recover, matchThread])
+  useEffect(() => {
+    if (!waiting || loading || error || !['pending', 'matched'].includes(catalog.threadState || '')) return
+    let active = false
+    const retry = async () => {
+      if (active || document.hidden || document.querySelector('dialog[open], .project-overview')) return
+      active = true
+      try { await matchThread('poll') } finally { active = false }
+    }
+    const timer = window.setInterval(retry, 5000)
+    document.addEventListener('visibilitychange', retry)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', retry) }
+  }, [waiting, loading, error, catalog, matchThread])
   const importFile = async (file?: File) => {
     if (file) {
       if (!/\.(jsonl|ndjson|json)$/i.test(file.name)) { setError('只支持 .jsonl、.ndjson 或 .json 文件。'); return false }
@@ -119,7 +159,7 @@ export function useSource(recover: boolean) {
     } finally { busy.current = false }
   }, [activate])
   const follow = useCallback((value: boolean) => { setWatch(value); remember('watch', value) }, [])
-  return { segment, catalog, live, watch, follow, tick, loading, pickFirst, error, setError, archives, scanning, refresh, open, imports, importFile,
+  return { segment, catalog, live, watch, follow, tick, loading, pickFirst, error, setError, archives, scanning, refresh, open, imports, importFile, waiting, matchThread,
     browsing, fromStart: typeof position === 'object',
     older: segment.start > 0 ? () => open(segment.session, segment.start) : undefined,
     newer: segment.end < segment.session.size ? () => open(segment.session, { from: segment.end }) : undefined,

@@ -5,7 +5,7 @@ import { duration, brief, type Atlas, type Branch, type Entry, type LinkEdit, ty
 import { facts } from '../core/tree.ts'
 import { promptFor, report } from '../core/report.ts'
 import { compareMetrics, failureExcerpt, numberLabel } from '../core/insights.ts'
-import { copy, save, clearMemory, extension, standalone } from './bridge.ts'
+import { copy, save, clearMemory, extension, panel, standalone } from './bridge.ts'
 import { ACTIONS, Badge, Blank, Dialog, elapsed, formatTime, RELATIONS, SOURCES, STATUS, statusKeys } from './shared.tsx'
 import { Diff } from './Evidence.tsx'
 import { searchEntries } from './Journal.tsx'
@@ -151,14 +151,27 @@ export function Export({ segment, atlas, marks, cursor, close, toast }: Close & 
   const [full, set] = useState(false)
   const [busy, saving] = useState(false)
   const [error, fail] = useState('')
+  const [preview, show] = useState('')
   const download = async () => {
     saving(true)
+    let content = ''
     try {
-      const done = await save('AgentAtlas-' + new Date().toISOString().slice(0,10) + (full ? '.json' : '.md'), report(segment, atlas, marks, full, cursor))
+      content = report(segment, atlas, marks, full, cursor)
+      const done = await save('AgentAtlas-' + new Date().toISOString().slice(0,10) + (full ? '.json' : '.md'), content)
       if (done) { close(); toast(extension ? '报告已保存' : '已生成导出文件') }
-    } catch { fail('保存失败，请检查目标目录或下载权限。') }
+      else if (panel) show(content)
+    } catch { if (panel && content) show(content); else fail('保存失败，请检查目标目录或下载权限。') }
     finally { saving(false) }
   }
+  if (preview) return <Dialog title="复制探索报告" icon={FileText} close={close} footer={<>
+    <button className="btn" onClick={() => { show(''); fail('') }}>返回</button>
+    <button className="btn primary" onClick={async () => {
+      try { await copy(preview); close(); toast('报告已复制') } catch { fail('请选择报告文本后手动复制。') }
+    }}><Copy />复制 {full ? 'JSON' : 'Markdown'}</button>
+  </>}>
+    <p className="muted-copy">{error || '面板未完成下载。可在这里复制报告，分享前请核对代码和项目内容。'}</p>
+    <textarea className="prompt-editor" value={preview} aria-label="报告内容" readOnly onFocus={e => e.target.select()} />
+  </Dialog>
   return <Dialog title="导出探索报告" icon={Download} close={close} footer={<>
     <button className="btn" onClick={close}>取消</button><button className="btn primary" onClick={download} disabled={busy}><Download />导出 {full ? 'JSON' : 'Markdown'}</button></>}>
     <p className="body-copy">当前片段 · {atlas.nodes.length} 个节点 · {atlas.concepts.length} 个概念 · {cursor + 1} 条可见事件</p>
@@ -180,10 +193,10 @@ export function Preferences({ close, settings, change, connected, trace, count, 
   return <Dialog title="偏好设置" icon={Settings2} close={close} className="preferences">
     <div className="setting"><div><b>外观</b><small>选择工作台主题</small></div><select aria-label="界面主题" value={settings.theme}
       onChange={e => change({ ...settings, theme: e.target.value as Settings['theme'] })}>
-      <option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option></select></div>
+      <option value="light">浅色</option><option value="dark">深色</option><option value="system">{panel ? '跟随 Codex' : '跟随系统'}</option></select></div>
     <label className="setting"><div><b>画布小地图</b><small>在探索树右下角显示位置概览</small></div><input type="checkbox" checked={settings.mini} onChange={e => change({ ...settings, mini: e.target.checked })} /></label>
-    <div className="setting"><div><b>{standalone ? '离线文件版' : trace ? '独立事件流' : connected ? `已识别 ${count} 个本地会话` : '未连接本地会话'}</b>
-      <small>{standalone ? 'JSONL 在浏览器内解析。' : trace ? '只跟踪指定的 JSONL 文件，不扫描会话目录。' : '从 CODEX_HOME 或 ~/.codex/sessions 只读加载，不上传记录。'}</small></div><ShieldCheck size={19} /></div>
+    <div className="setting"><div><b>{panel ? 'Codex 对话面板' : standalone ? '离线文件版' : trace ? '独立事件流' : connected ? `已识别 ${count} 个本地会话` : '未连接本地会话'}</b>
+      <small>{panel ? '按对话 ID 匹配本机记录。切换后，点击定位图标返回本对话。' : standalone ? 'JSONL 在浏览器内解析。' : trace ? '只跟踪指定的 JSONL 文件，不扫描会话目录。' : '从 CODEX_HOME 或 ~/.codex/sessions 只读加载，不上传记录。'}</small></div><ShieldCheck size={19} /></div>
     <div className="help-text">
       <h4>怎么看这张图</h4>
       <p>探索树按公开说明、编辑、检查与重试分组。连线表示推断的上下游关系，点线可查看依据或校正。检查通过只对应具体命令。虚线节点是尚未执行的计划。</p>

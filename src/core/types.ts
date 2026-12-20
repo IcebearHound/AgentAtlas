@@ -63,6 +63,8 @@ export interface Segment {
 export interface Catalog {
   sessions: Session[]
   preferred?: string
+  /** Only the native thread panel anchors to an exact host conversation. */
+  threadState?: 'matched' | 'pending' | 'unlinked' | 'ambiguous'
   unavailable: number
   connected: boolean
   archiveCount?: number

@@ -6,14 +6,25 @@ import { zipSync, unzipSync } from 'fflate'
 
 const pkg = JSON.parse(await readFile('package.json','utf8'))
 const name = 'AgentAtlas-' + pkg.version
-const portable = name + '-portable'
 const stage = await mkdtemp(join(tmpdir(),'agentatlas-package-'))
 const web = ['app.js','app.css','icon.svg'].map(f=>'dist/web/'+f)
 const docs = ['LICENSE.txt','dist/THIRD_PARTY_NOTICES.txt']
 const extFiles = ['assets/icon.png','dist/worker.cjs','dist/extension.cjs',...web,...docs]
 const zipFiles = ['Start-AgentAtlas.cmd','dist/worker.cjs','dist/server.cjs','dist/AgentAtlas.html','dist/web/index.html',
   ...web, ...docs, 'examples/cache-visibility.jsonl']
+const panelFiles = ['Install-Codex.cmd','scripts/install-codex.mjs','dist/agentatlas-mcp.cjs','LICENSE.txt']
 const release = resolve('release')
+async function archive(kind, paths, extras) {
+  const dir = name + '-' + kind
+  const files = {}
+  for (const f of paths) files[dir+'/'+f] = await readFile(f)
+  for (const [dest, source] of Object.entries(extras)) files[dir+'/'+dest] = await readFile(source)
+  const zipped = zipSync(files,{level:9})
+  const unzipped = unzipSync(zipped)
+  if (!Object.keys(files).every(key=>files[key].equals(unzipped[key]))) throw new Error(dir + ' 解压校验失败。')
+  await writeFile(join(release,dir+'.zip'),zipped)
+  console.log(dir + '.zip · ' + Math.round(zipped.byteLength / 1024) + ' KiB')
+}
 await mkdir(release,{recursive:true})
 try {
   for (const file of extFiles) {
@@ -32,16 +43,9 @@ try {
   const included = new Set([...extFiles,'package.json','readme.md','evidence.md'].map(f=>'extension/'+f))
   const actual = Object.keys(contents).filter(k=>k.startsWith('extension/') && !k.endsWith('/'))
   if (actual.some(f=>!included.has(f)) || actual.length !== included.size) throw new Error('扩展包内容与清单不符：'+actual.join(','))
-  const files = {}
-  for (const f of zipFiles) files[portable+'/'+f] = await readFile(f)
-  files[portable+'/README.md'] = await readFile('docs/quickstart.md')
-  files[portable+'/evidence.md'] = await readFile('docs/evidence.md')
-  const zipped = zipSync(files,{level:9})
-  const unzipped = unzipSync(zipped)
-  if (!Object.keys(files).every(key=>files[key].equals(unzipped[key]))) throw new Error('便携包解压校验失败。')
-  await writeFile(join(release,portable+'.zip'),zipped)
+  await archive('portable', zipFiles, { 'README.md': 'docs/quickstart.md', 'evidence.md': 'docs/evidence.md' })
+  await archive('codex', panelFiles, { 'README.md': 'docs/codex.md' })
   await copyFile('dist/AgentAtlas.html', join(release, name + '.html'))
-  console.log('Portable: ' + portable + '.zip · ' + Math.round(zipped.byteLength / 1024) + ' KiB')
   console.log('Offline: ' + name + '.html')
 } finally {
   await rm(stage,{recursive:true,force:true})

@@ -1,0 +1,11 @@
+import type { Request, Response } from './types.ts'
+
+export const PANEL_TOOL = 'agentatlas'
+export const READ_TOOL = 'agentatlas_read'
+export const PANEL_URI = 'ui://agentatlas/codex/panel.html'
+export const PACKET_KEY = 'agentatlas/panel'
+export type PanelRequest = Request | { method: 'current' } | { method: 'continue'; cursor: string }
+export type PanelPacket =
+  | { data: Response }
+  | { gzip: string; next?: string }
+  | { error: string }

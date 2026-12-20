@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, ChevronsRight, CircleAlert, Download, FileJson, FolderClosed, GitCompareArrows, History, ListFilter, LoaderCircle, Network, PanelRightClose, PanelRightOpen, Search, Settings2, Upload, Workflow, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, ChevronsRight, CircleAlert, Download, FileJson, FolderClosed, GitCompareArrows, History, ListFilter, LoaderCircle, LocateFixed, MessageSquareText, Network, PanelRightClose, PanelRightOpen, Search, Settings2, Upload, Workflow, X } from 'lucide-react'
 import { buildAtlas } from '../core/tree.ts'
 import { associate, forgetTerm, linkableChecks, marksFor, withMark } from '../core/frontier.ts'
 import { NO_TERMS, type ProjectTerm } from '../core/terms.ts'
 import { demoMarks } from '../core/demo.ts'
 import { projectHandle, type Branch, type CheckLinks, type Entry, type LinkEdits, type Mark, type Marks, type NodeStatus, type Session } from '../core/types.ts'
-import { caption, extension, recall, remember, standalone } from './bridge.ts'
+import { caption, extension, panel, recall, remember, standalone } from './bridge.ts'
 import { useSource } from './useSource.ts'
 import { Blank, Brand, size, type Detail, type DialogType, type View } from './shared.tsx'
 import { Replay, useReplay } from './Replay.tsx'
@@ -19,7 +19,7 @@ import { CheckDialog, Knowledge } from './Knowledge.tsx'
 import { Terms } from './Terms.tsx'
 import { Compare, Export, FilterMenu, FindDialog, Preferences, RelationDialog, Revisit, type Settings } from './Dialogs.tsx'
 
-const defaultSettings: Settings = { theme: 'light', mini: true }
+const defaultSettings: Settings = { theme: panel ? 'system' : 'light', mini: true }
 const views = [
   { key: 'tree', title: '探索树', icon: Workflow },
   { key: 'knowledge', title: '知识边界', icon: Network },
@@ -53,7 +53,8 @@ function useSaved<T>(key: string, fallback: T, error: () => void): [T, (value: T
 export function App({ recover }: { recover: boolean }) {
   const source = useSource(recover)
   const { session, start, end, entries, warnings } = source.segment
-  const demo = session.source === 'demo'
+  const waiting = source.waiting
+  const demo = session.source === 'demo' && !waiting
   const [view, setView] = useState<View>('tree')
   const [modal, dialog] = useState<DialogType>(null)
   const [project, overview] = useState<string>()
@@ -103,7 +104,7 @@ export function App({ recover }: { recover: boolean }) {
     [source.catalog, project])
   const projectScope = projectSessions[0]?.scope || projectSessions[0]?.id || ''
   const loading = source.loading
-  const hasEvents = entries.length > 0
+  const hasEvents = !waiting && entries.length > 0
   const watching = source.live && source.watch && !player.replaying
   const away = watching && node?.id !== nodes.at(-1)?.id
   const latest = () => { setChosen(undefined); tab('overview'); record(undefined); compare(undefined); filterBy([]) }
@@ -173,6 +174,12 @@ export function App({ recover }: { recover: boolean }) {
     if (extension) { void importLog(); return }
     file.current?.click()
   }
+  const returnToThread = async () => {
+    close()
+    if (await source.matchThread(waiting ? 'boot' : 'return')) {
+      overview(undefined); changeView('tree'); resetView(); player.jump(null)
+    }
+  }
   const startCompare = () => {
     if (!node) return
     compare(pin ? undefined : node.id)
@@ -227,10 +234,14 @@ export function App({ recover }: { recover: boolean }) {
   }, [source.tick, watching, loading, modal, project, pin])
   useEffect(() => {
     const mq = matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => { document.documentElement.dataset.theme = settings.theme === 'system' ? mq.matches ? 'dark' : 'light' : settings.theme }
+    const apply = () => {
+      const root = document.documentElement
+      root.dataset.theme = settings.theme === 'system' ? root.dataset.hostTheme || (mq.matches ? 'dark' : 'light') : settings.theme
+    }
     apply()
     mq.addEventListener('change', apply)
-    return () => mq.removeEventListener('change', apply)
+    window.addEventListener('atlas:theme', apply)
+    return () => { mq.removeEventListener('change', apply); window.removeEventListener('atlas:theme', apply) }
   }, [settings.theme])
   useEffect(() => {
     if (!toast) return
@@ -263,7 +274,9 @@ export function App({ recover }: { recover: boolean }) {
   const warn = [warnings.invalid ? `${warnings.invalid} 条无效记录` : '', warnings.oversized ? `${warnings.oversized} 条超长记录已略过` : '', warnings.partial ? '等待末行写入' : ''].filter(Boolean).join(' · ')
   const segmented = !!source.older || !!source.newer || source.browsing
   const [left, right] = (pair || []).map(id => nodes.find(n => n.id === id))
-  const title = project != null ? '项目总览' : session.title
+  const title = project != null ? '项目总览' : waiting ? '当前对话' : session.title
+  const attached = panel && !waiting && session.id === source.catalog.preferred && project == null
+  const pending = source.catalog.threadState === 'pending'
   return <BranchNotes.Provider value={notes}><main className={`app ${wide ? 'focus-mode' : ''} ${inspecting && view !== 'journal' && project == null && hasEvents ? 'inspecting' : ''}`}
     onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); drag(true) } }}
     onDragLeave={e => { if (!e.relatedTarget) drag(false) }}
@@ -272,22 +285,27 @@ export function App({ recover }: { recover: boolean }) {
       const f = e.target.files?.[0]; if (f) void importLog(f); e.target.value = ''
     }} />
     {!wide && <header className="topbar">
-      <Brand /><i className="divider brand-divider" />
+      {(!panel || waiting) && <><Brand /><i className="divider brand-divider" /></>}
       <div className="breadcrumb">
-        <button className="project-crumb" title={session.source === 'codex' && project == null ? '查看项目总览' : '选择项目'}
+        {!waiting && <><button className="project-crumb" title={session.source === 'codex' && project == null ? '查看项目总览' : '选择项目'}
           onClick={() => {
             if (session.source === 'codex' && project == null) {
               compare(undefined); overview(projectHandle(session)); void source.refresh(source.archives)
             } else openModal('switch')
           }}><FolderClosed size={17} /><span className="project-name">{projectSessions[0]?.project ?? session.project}</span></button>
-        <ChevronRight className="crumb-right" size={14} />
+        <ChevronRight className="crumb-right" size={14} /></>}
         <button className="session-crumb" data-testid="switch" title="切换项目与会话" aria-label="切换项目与会话" onClick={() => openModal('switch')}>
           <strong title={title}>{title}</strong><ChevronDown size={15} />
         </button>
       </div>
+      {panel && !waiting && source.catalog.threadState !== 'unlinked' && (attached ?
+        <span className="thread-match" title="已按 Codex 对话 ID 匹配"><LocateFixed size={14} />本对话</span> :
+        <button className="thread-match back" title="回到本对话" aria-label="回到本对话" disabled={loading} onClick={returnToThread}>
+          <LocateFixed size={14} /><span>回到本对话</span>
+        </button>)}
       {demo && project == null && <span className="sample-badge">示例</span>}
       <div className="top-actions">
-        {project == null && <button className={`connection ${watching || (demo && source.catalog.connected) ? 'connected' : ''}`}
+        {project == null && !waiting && <button className={`connection ${watching || (demo && source.catalog.connected) ? 'connected' : ''}`}
           title={source.live ? '仅切换本地增量读取，不影响 Codex 执行' : source.browsing ? '返回最新片段' : '选择本机 Codex 会话'}
           onClick={() => source.live ? player.replaying ? player.jump(null) : toggleWatch() : source.browsing ? seek(100) : openModal('switch')}>
           <i /><span>{source.live ? (player.replaying ? '历史回放' : watching ? '本地监听' : '暂停监听') :
@@ -299,7 +317,7 @@ export function App({ recover }: { recover: boolean }) {
         <button className="icon" title="偏好设置" aria-label="偏好设置" onClick={() => openModal('settings')}><Settings2 /></button>
       </div>
     </header>}
-    {project == null && !wide && <div className="viewbar">
+    {project == null && !wide && !waiting && <div className="viewbar">
       <nav aria-label="视图" className="view-tabs">
         {views.map(({ key, icon: Icon, title }) => <button key={key} className={view === key ? 'current' : ''} aria-label={title} aria-current={view === key ? 'page' : undefined} onClick={() => changeView(key)}>
           <Icon />{title}{key === 'knowledge' && concepts.length > 0 && <small>{concepts.length}</small>}</button>)}
@@ -335,7 +353,17 @@ export function App({ recover }: { recover: boolean }) {
       move={p => keep(old => new Map(old).set(project, p))}
       terms={vocabulary[projectScope] || NO_TERMS} checks={checks} marks={marksFor(savedMarks, projectScope)} /> :
       <div className={`workspace ${view}`}>
-        {hasEvents ? <>
+        {waiting ? <Blank icon={MessageSquareText}
+          title={loading ? '正在匹配当前对话…' : source.error ? '无法载入当前对话' : pending ? '正在等待本对话的记录' : '请选择本地会话'}
+          hint={loading || source.error ? '' : pending ? '本地记录写入后将自动显示。云端或临时对话可以手动导入。' :
+            source.catalog.threadState === 'ambiguous' ? '找到多份同 ID 的记录，请手动选择。' :
+            source.catalog.threadState === 'unlinked' ? 'Codex 未提供对话 ID。请选择会话或导入记录。' :
+            '没有找到对应的本地记录。可以选择已有会话，或导入 JSONL 文件。'}>
+          {!loading && <div className="row wrap">
+            <button className="btn primary" onClick={() => openModal('switch')}>选择会话</button>
+            <button className="btn" onClick={returnToThread}>重新匹配</button>
+          </div>}
+        </Blank> : hasEvents ? <>
           {view === 'tree' && <>
             <Tree key={identity} nodes={nodes} focus={node?.id} select={goNode} relation={link} filter={filter} minimap={settings.mini} compare={pin} wide={wide} expand={expand} />
             {inspecting && node && <Inspector key={node.id} atlas={atlas} node={node} detail={detail} tab={tab} close={hide}
@@ -350,7 +378,12 @@ export function App({ recover }: { recover: boolean }) {
           {!wide && <Replay entries={entries} player={player} follow={source.watch} live={source.live} away={away} onWatch={away ? latest : toggleWatch} />}
           {pin && <div className="compare-hint floating"><GitCompareArrows size={16} />请选择另一个节点，与 {nodes.find(n => n.id === pin)?.label} 对比
             <button className="icon small" aria-label="取消对比" onClick={() => compare(undefined)}><X /></button></div>}
-        </> : <Blank icon={FileJson} title="当前片段没有可展示的事件" hint={segmented ? '使用上方的“定位片段”查看文件中的其他位置。' : '请检查文件格式，或选择其他会话。'}>
+        </> : attached && !segmented && source.live && !source.error ?
+          <Blank icon={MessageSquareText} title="本对话还没有可展示的事件"
+            hint={watching ? '发出消息或执行操作后，探索树会自动更新。' : '已暂停读取本对话的新记录。'}>
+            {!watching && <button className="btn primary" onClick={toggleWatch}>跟随最新</button>}
+          </Blank> :
+          <Blank icon={FileJson} title="当前片段没有可展示的事件" hint={segmented ? '使用上方的“定位片段”查看文件中的其他位置。' : '请检查文件格式，或选择其他会话。'}>
           <button className="btn" onClick={() => openModal('switch')}>切换会话</button></Blank>}
       </div>}
     {loading && <div className="loading"><LoaderCircle className="spin" />正在读取本机记录…</div>}

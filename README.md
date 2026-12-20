@@ -2,11 +2,21 @@
 
 在本机复盘 Codex 的一次对话或整个项目。**从一条失败记录出发，找到修改、重试及其证据，再看哪些概念用过却还没有对应的检查。**
 
-[下载 v0.0.1](https://github.com/IcebearHound/AgentAtlas/releases/tag/v0.0.1) · [快速上手](docs/quickstart.md) · [数据和证据说明](docs/evidence.md)
+[在 Codex 中安装](docs/codex.md) · [快速上手](docs/quickstart.md) · [数据和证据说明](docs/evidence.md) · [下载 v0.0.1](https://github.com/IcebearHound/AgentAtlas/releases/tag/v0.0.1)
 
-![AgentAtlas 探索树示例，展示三条候选路线、两次失败及一次修正](docs/images/exploration.png)
+## 在 Codex 对话旁打开
 
-## 打开工作台
+在仓库根目录依次运行 `npm ci`、`npm run build`、`npm run codex:install`。安装一次，本机各项目共用。需要 Node.js 22.16+ 和支持对话应用的 Codex 桌面版。**v0.0.1 不含此入口**；也可使用[从当前源码构建的独立安装包](docs/codex.md)。
+
+1. 在对话右侧点 **＋ → 自定义 → 勾选 AgentAtlas → 完成**，然后点 **AgentAtlas**。
+2. 看到绿色 **本对话**，说明已按对话 ID 定位到本机记录。若记录尚未写入，面板会等待，不会打开同项目里时间最近的另一条对话。
+3. 点左上角标题可以切换项目、会话或导入记录。点定位图标回到本对话。
+
+<img src="docs/images/panel-tree.png" width="330" alt="在窄面板复盘缓存修改、检查失败和重试"> <img src="docs/images/panel-knowledge.png" width="330" alt="在同一面板定位缓存、快照与单元测试的证据缺口">
+
+上图使用合成记录，展示同一条对话的探索树与知识边界。
+
+## 其他入口
 
 | 你现在要做什么 | 入口 |
 | --- | --- |
@@ -14,7 +24,9 @@
 | 自动识别本机 Codex 记录 | [下载并解压便携包](https://github.com/IcebearHound/AgentAtlas/releases/download/v0.0.1/AgentAtlas-0.0.1-portable.zip)。Windows 双击 `Start-AgentAtlas.cmd`，也可以把项目文件夹或 JSONL 拖到启动器上。其他平台运行 `node dist/server.cjs --open`。需要 Node.js 22.16+。 |
 | 不启动服务，只读一份文件 | [下载独立 HTML](https://github.com/IcebearHound/AgentAtlas/releases/download/v0.0.1/AgentAtlas-0.0.1.html)，在浏览器打开后拖入记录。可用 [样例文件](examples/cache-visibility.jsonl) 练习。 |
 
-GitHub 自动生成的 Source code 压缩包只含源码。要从源码生成以上三个文件，请按[开发与打包](#开发与打包)运行 `npm run package`，产物保存在 `release/`。
+GitHub 自动生成的 Source code 压缩包只含源码。要生成 Codex 安装包、VSIX、便携包和独立 HTML，请按[开发与打包](#开发与打包)运行 `npm run package`，产物保存在 `release/`。
+
+![AgentAtlas 探索树示例，展示三条候选路线、两次失败及一次修正](docs/images/exploration.png)
 
 ## 三分钟看一次失败怎样被修正
 
@@ -37,15 +49,15 @@ GitHub 自动生成的 Source code 压缩包只含源码。要从源码生成以
 
 ## 数据在哪里
 
-默认索引 `CODEX_HOME`（未设置时为 `~/.codex`）的 `sessions`，归档可选。仅跟踪指定日志时使用 `--trace`。不读取凭据文件、不执行记录中的命令，也不展示私有推理字段。运行时不依赖云服务或 API Key。本机服务只监听 `127.0.0.1`，仅供当前电脑的可信用户使用。
+默认索引 `CODEX_HOME`（未设置时为 `~/.codex`）的 `sessions`，归档可选。仅跟踪指定日志时使用 `--trace`。不读取凭据文件、不执行记录中的命令，也不展示私有推理字段。Codex 面板通过本机标准输入输出读取记录，不开网络端口，不向模型发消息。浏览器版服务只监听 `127.0.0.1`，仅供当前电脑的可信用户使用。
 
-自评、术语、笔记与手动关系存放在浏览器当前来源的本地存储或 VS Code 的扩展存储，不回写 Codex。自动过滤常见凭据格式不能保证完全匿名。**导出、截图或复制提示词给他人前，请检查项目和代码内容。**
+自评、术语、笔记与手动关系存放在当前面板、浏览器站点或 VS Code 的本地存储，不回写对话。自动过滤常见凭据格式不能保证完全匿名。**导出、截图或复制提示词给他人前，请检查项目和代码内容。**
 
 有关判定规则、分段上限、支持格式与限制，见[数据和证据说明](docs/evidence.md)。
 
 ## 开发与打包
 
-Node.js 22.16+；VS Code 桌面版 1.106+。在源码根目录运行：
+需要 Node.js 22.16+。测试 Codex 面板需要 Codex CLI，测试 VSIX 需要 VS Code 桌面版 1.106+。在源码根目录运行：
 
 ```sh
 npm ci
@@ -56,15 +68,17 @@ npm start -- --open
 ```sh
 npm run verify
 npm run package
+npm run test:codex -- release/AgentAtlas-0.0.2-codex.zip
 npm run test:portable
-node scripts/test-extension.mjs release/AgentAtlas-0.0.1.vsix
+node scripts/test-extension.mjs release/AgentAtlas-0.0.2.vsix
 ```
 
 - `verify` 执行类型检查、核心测试、构建与 Playwright 端到端用例。Windows 优先使用已安装的 Chrome 或 Edge。没有可用浏览器时先运行 `npx playwright install chromium`，或用 `BROWSER_CHANNEL` 指定通道。
+- `test:codex` 在临时 `CODEX_HOME` 安装、更新和卸载服务，通过真实 Codex App Server 验证[对话入口](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#thread-entrypoint)、资源与工具。用浏览器沙箱模拟面板容器，验证同目录多对话选择、实时追加、项目知识对照、复盘与导出。测试不进行推理或读取个人会话。
 - `test:portable` 将发布包解压到独立临时目录，核验单文件跟踪、增量更新、失败复盘、断网打开与导入。
 - 原生扩展测试使用独立的临时配置、合成项目与测试日志，不会安装到你的日常 VS Code。Windows 默认从 `code.cmd` 定位；其他系统请设置 `VSCODE_EXECUTABLE` 指向 VS Code 主程序。
 - `npm run dev` 重新构建并打开浏览器；调试扩展可直接按 F5。`node dist/server.cjs --help` 查看启动选项。
-- `src/core` 负责解析、探索树、知识与导出；`src/host` 负责只读文件访问、独立工作线程和宿主；`src/ui` 为三个入口共用的 React 工作台。发布脚本按白名单打包，不收集本机索引、临时文件或测试痕迹。
+- `src/core` 负责解析、探索树、知识与导出；`src/host` 负责只读文件访问、独立工作线程和宿主；`src/ui` 为各入口共用的 React 工作台。发布脚本按白名单打包，不收集本机索引、临时文件或测试痕迹。
 
 ## 设计依据
 

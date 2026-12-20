@@ -1,13 +1,19 @@
 import { build } from 'esbuild'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
-import { notices } from './notices.mjs'
+import { bundledPackages, notices } from './notices.mjs'
 
 await mkdir('dist/web', { recursive: true })
+const { version } = JSON.parse(await readFile('package.json', 'utf8'))
 const terms = await notices()
 const shared = { bundle: true, minify: true, legalComments: 'inline', logLevel: 'info' }
-await Promise.all([
-  build({ ...shared, entryPoints: ['src/ui/main.tsx'], outfile: 'dist/web/app.js', jsx: 'automatic',
-    loader: { '.woff2': 'dataurl' }, target: ['chrome110', 'firefox122', 'safari17'] }),
+const web = {
+  ...shared, entryPoints: ['src/ui/main.tsx'], jsx: 'automatic',
+  loader: { '.woff2': 'dataurl' }, target: ['chrome110', 'firefox122', 'safari17'],
+}
+const panel = { ATLAS_PANEL: 'true', ATLAS_VERSION: JSON.stringify(version) }
+const [view] = await Promise.all([
+  build({ ...web, define: panel, outfile: 'dist/panel/app.js', write: false, metafile: true }),
+  build({ ...web, define: { ATLAS_PANEL: 'false' }, outfile: 'dist/web/app.js' }),
   build({ ...shared, entryPoints: ['src/host/server.ts', 'src/host/worker.ts', 'src/host/extension.ts'],
     platform: 'node', format: 'cjs', target: 'node22', external: ['vscode'], outdir: 'dist', outExtension: { '.js': '.cjs' } }),
   copyFile('src/ui/index.html', 'dist/web/index.html'),
@@ -15,8 +21,23 @@ await Promise.all([
   writeFile('dist/THIRD_PARTY_NOTICES.txt', terms),
 ])
 const [html, js, css, logo] = await Promise.all(['index.html', 'app.js', 'app.css', 'icon.svg'].map(f => readFile('dist/web/' + f, 'utf8')))
-await writeFile('dist/AgentAtlas.html', html
-  .replace('</body>', () => '<template id="third-party-notices">' + terms.replaceAll('&','&amp;').replaceAll('<','&lt;') + '</template></body>')
+const page = (script, style, licenses) => html
+  .replace('</body>', () => '<template id="third-party-notices">' + licenses.replaceAll('&','&amp;').replaceAll('<','&lt;') + '</template></body>')
   .replace('./icon.svg', 'data:image/svg+xml,' + encodeURIComponent(logo))
-  .replace('<link rel="stylesheet" href="./app.css">', () => '<style>' + css + '</style>')
-  .replace('<script src="./app.js"></script>', () => '<script>' + js.replace(/<\/script/gi, '<\\/script') + '</script>'))
+  .replace('<link rel="stylesheet" href="./app.css">', () => '<style>' + style + '</style>')
+  .replace('<script src="./app.js"></script>', () => '<script>' + script.replace(/<\/script/gi, '<\\/script') + '</script>')
+await writeFile('dist/AgentAtlas.html', page(js, css, terms))
+
+// Codex launches this single file directly over stdio; no localhost or external assets.
+const part = suffix => view.outputFiles.find(f => f.path.endsWith(suffix)).text
+const ui = page(part('.js'), part('.css'), await notices(bundledPackages(view)))
+  .replace('<title>AgentAtlas · Codex 探索工作台</title>', '<title>AgentAtlas</title>')
+const icon = 'data:image/png;base64,' + (await readFile('assets/icon.png')).toString('base64')
+const server = await build({
+  ...shared, entryPoints: ['src/host/codex.ts'], outfile: 'dist/agentatlas-mcp.cjs',
+  platform: 'node', format: 'cjs', target: 'node22', write: false, metafile: true,
+  banner: { js: '// AgentAtlas Codex panel v' + version },
+  define: { ...panel, PANEL_HTML: JSON.stringify(ui), PANEL_ICON: JSON.stringify(icon) },
+})
+const legal = await notices(bundledPackages(view, server))
+await writeFile('dist/agentatlas-mcp.cjs', server.outputFiles[0].text + '\n/*\n' + legal.replaceAll('*/', '* /') + '*/\n')
