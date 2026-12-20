@@ -171,7 +171,10 @@ try {
     await expect(p.locator('.thread-match')).toHaveText('本对话')
     await expect(p.getByText('本对话还没有可展示的事件')).toBeVisible()
     await appendFile(current, encode(events.slice(1)))
-    await expect(action('方向图')).toHaveAttribute('aria-current','page')
+    await expect(action('路线树')).toHaveAttribute('aria-current','page')
+    await expect(p.locator('.method-node strong')).toHaveText(['ttl：30 → 60','快照隔离缓存'],{timeout:10000})
+    await expect(p.locator('.solution-open')).toContainText('尚无最终采用')
+    await action('对话概览').click()
     await expect(p.locator('.route-goal')).toHaveCount(1,{timeout:10000})
     await expect(p.locator('.option-head h4')).toHaveText(['先检查缓存的过期规则','改用快照隔离缓存'])
     await expect(p.locator('.goal-top')).not.toContainText('npm test')
@@ -252,7 +255,8 @@ try {
     message(5071,'高峰期查询仍会超时。我要验证线程池是否是瓶颈。','user'),
     message(5072,'我会固定并发数，对比队列等待时间和实际查询耗时。'),
   ]))
-  await action('方向图').click()
+  await action('路线树').click()
+  await action('对话概览').click()
   await expect(p.locator('.route-goal')).toHaveCount(4,{timeout:15000})
   await expect(p.locator('.focus-scope')).toHaveText('完整对话')
   await expect(p.locator('.route-focus')).toContainText('高峰期查询仍会超时')
@@ -279,13 +283,48 @@ try {
   await p.locator('.goal-top').first().click()
   await p.locator('.route-request').first().click()
   await expect(p.locator('.record[open] .original')).toHaveText('修复缓存可见性')
-  await action('方向图').click()
+  await action('路线树').click()
+  await action('对话概览').click()
   await expect(p.locator('.focus-scope')).toHaveText('截至历史片段')
   await expect(p.locator('.route-board')).not.toContainText('线程池')
   await action('回到全程').click()
   await expect(p.locator('.route-goal')).toHaveCount(4)
   await expect(p.locator('.focus-scope')).toHaveText('完整对话')
   console.log('PASS: live direction map, full history across 5,000 records, pivots, search, focused export and cross-window evidence.')
+  await action('路线树').click()
+  // The inspected first problem remains selected over an evidence round-trip.
+  await expect(p.locator('.solution-root')).toContainText('修复缓存可见性')
+  await action('最新任务').click()
+  await appendFile(current,encode([
+    message(5100,'让协作文档在 300 ms 内收到更新','user'),
+    message(5101,'先试短轮询，因为可以复用现有接口。'),
+    message(5102,'实测 P95 为 2.1 秒，放弃。'),
+    message(5103,'改用 WebSocket，因为可以双向通信。'),
+    message(5104,'发现旧代理不支持协议升级，放弃。'),
+    message(5105,'改用服务端推送，因为只需单向通知。'),
+    message(5106,'实测 P95 为 160 ms，但重连时丢失消息。'),
+    message(5107,'在服务端推送基础上增加断线续传，为了补齐重连期间的消息。'),
+    message(5108,'实测 P95 为 180 ms，重连后零丢失。最终采用带断线续传的服务端推送，因为延迟达标且没有漏消息。'),
+  ]))
+  await expect(p.locator('.task-menu option')).toHaveCount(5,{timeout:15000})
+  await expect(p.locator('.solution-winner')).toContainText('服务端推送 → 增加断线续传')
+  await expect(p.locator('.method-node strong')).toHaveText(['短轮询','WebSocket','服务端推送','增加断线续传'])
+  await expect(p.locator('.solution-root')).toHaveCount(1)
+  await expect(p.locator('.solution-edges g.winner path')).toHaveCount(2)
+  await expect(p.locator('.solution-inspector')).toContainText('延迟达标且没有漏消息')
+  await shot('decisions')
+  await action('路线：WebSocket').click()
+  await expect(p.locator('.solution-inspector')).toContainText('旧代理不支持协议升级')
+  await expect(p.locator('.solution-inspector')).toContainText('可以双向通信')
+  await p.locator('.task-menu select').selectOption({index:1})
+  await expect(p.locator('.method-node')).toHaveCount(2)
+  await expect(p.locator('.solution-board')).not.toContainText('WebSocket')
+  await expect(p.locator('.solution-winner')).toHaveCount(0)
+  await p.locator('.task-menu select').selectOption({index:0})
+  await expect(p.locator('.method-node').first()).toContainText('ttl')
+  await p.locator('.solution-root').click()
+  await expect(p.locator('.record[open] .original')).toHaveText('修复缓存可见性')
+  console.log('PASS: one problem, three alternatives, one refinement, reasons and final choice, including inspected evidence across windows.')
   assert.deepEqual(errors,[])
   assert.deepEqual(network,[])
   console.log('PASS: isolated frame, host themes, project matrix, return, review, knowledge, compressed updates and report fallback.')

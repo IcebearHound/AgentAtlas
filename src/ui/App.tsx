@@ -8,9 +8,11 @@ import { projectHandle, type Branch, type CheckLinks, type Entry, type LinkEdits
 import { caption, extension, panel, recall, remember, standalone } from './bridge.ts'
 import { useSource } from './useSource.ts'
 import { useDirections } from './useDirections.ts'
-import { Directions, RouteExport } from './Directions.tsx'
+import { Directions, RouteExport, type RouteProps } from './Directions.tsx'
+import { buildSolutions } from '../core/solutions.ts'
+import { Solutions } from './Solutions.tsx'
 import type { Reference } from '../core/directionFacts.ts'
-import { Route } from 'lucide-react'
+import { GitFork, ListTree } from 'lucide-react'
 import { Blank, Brand, size, type Detail, type DialogType, type View } from './shared.tsx'
 import { Replay, useReplay } from './Replay.tsx'
 import { Tree } from './Tree.tsx'
@@ -24,9 +26,8 @@ import { Terms } from './Terms.tsx'
 import { Compare, Export, FilterMenu, FindDialog, Preferences, RelationDialog, Revisit, type Settings } from './Dialogs.tsx'
 
 const defaultSettings: Settings = { theme: panel ? 'system' : 'light', mini: true }
-const initialView = (s: Session): View => s.source === 'demo' ? 'tree' : 'directions'
 const views = [
-  { key: 'directions', title: '方向图', icon: Route },
+  { key: 'directions', title: '路线树', icon: GitFork },
   { key: 'tree', title: '执行树', icon: Workflow },
   { key: 'knowledge', title: '知识边界', icon: Network },
   { key: 'journal', title: '探索日志', icon: History },
@@ -61,10 +62,12 @@ export function App({ recover }: { recover: boolean }) {
   const { session, start, end, entries, warnings } = source.segment
   const waiting = source.waiting
   const demo = session.source === 'demo' && !waiting
-  const [view, setView] = useState<View>(() => initialView(session))
+  const [view, setView] = useState<View>('directions')
   const routes = view === 'directions'
   const [routeSearch, searchRoutes] = useState(false)
   const [routeId, selectRoute] = useState<string>()
+  const [summary, summarize] = useState(false)
+  const [method, selectMethod] = useState<string>()
   const [targetEntry, seekEvidence] = useState<string>()
   const [modal, dialog] = useState<DialogType>(null)
   const [project, overview] = useState<string>()
@@ -104,6 +107,8 @@ export function App({ recover }: { recover: boolean }) {
   const identity = session.id + '/' + start + (source.browsing ? ':' + end : '')
   const player = useReplay(entries, identity, !!modal || project != null || !!pin || wide || routes)
   const book = useDirections(source, player.visible, routes && !waiting && project == null, player.replaying)
+  const task = book.map?.goals.find(g => g.id === routeId) || book.map?.current
+  const solutions = useMemo(() => !summary && task ? buildSolutions(task) : undefined, [task, summary])
   const atlas = useMemo(() => buildAtlas(player.visible, session, edits, terms, checks), [player.visible, session, edits, terms, checks])
   const { nodes, concepts, byEntry } = atlas
   const defaultNode = source.fromStart && !player.replaying ? (nodes[1] || nodes[0]).id :
@@ -133,6 +138,7 @@ export function App({ recover }: { recover: boolean }) {
   const changeView = (v: View) => {
     overview(undefined); setView(v); pop(false); compare(undefined)
     searchRoutes(false)
+    if (v === 'directions') summarize(false)
     if (v === 'knowledge' && !conceptId) setConcept(concept?.id)
     if (v !== view) { inspect(!compactWidth()); focus(false) }
   }
@@ -157,7 +163,7 @@ export function App({ recover }: { recover: boolean }) {
     if (present) { goEvidence(present); return }
     const offset = Number(ref.id.slice(session.id.length + 1))
     if (!ref.id.startsWith(session.id + ':') || !Number.isSafeInteger(offset) || offset < 0 || offset >= start) {
-      notify('未能定位原始事件，请刷新方向图。')
+      notify('未能定位原始事件，请刷新路线树。')
       return
     }
     if (await source.open(session, { from: offset })) seekEvidence(ref.id)
@@ -185,7 +191,7 @@ export function App({ recover }: { recover: boolean }) {
     notify(deleted ? '已移除项目术语和相关标注' : '术语已保存到本机')
   }
   const open = (s: Session, concept?: string) => {
-    close(); overview(undefined); changeView(initialView(s)); resetView(); player.jump(null)
+    close(); overview(undefined); changeView('directions'); resetView(); player.jump(null)
     void source.open(s).then(ok => { if (ok && concept) locate({ session: s.id, concept }) })
   }
   const resetView = () => {
@@ -231,7 +237,7 @@ export function App({ recover }: { recover: boolean }) {
   }
   useEffect(() => { resetView() }, [identity])
   useEffect(() => {
-    setView(initialView(session)); searchRoutes(false); selectRoute(undefined)
+    setView('directions'); searchRoutes(false); selectRoute(undefined); summarize(false); selectMethod(undefined)
   }, [session.id])
   useEffect(() => {
     if (!targetEntry || loading || player.replaying) return
@@ -317,6 +323,11 @@ export function App({ recover }: { recover: boolean }) {
   const [left, right] = (pair || []).map(id => nodes.find(n => n.id === id))
   const title = project != null ? '项目总览' : waiting ? '当前对话' : session.title
   const attached = panel && !waiting && session.id === source.catalog.preferred && project == null
+  const routeProps: RouteProps = {
+    book, inspect: reveal, complete: !source.browsing && !player.replaying, reset: fullRoute,
+    following: source.live ? watching : undefined, toggle: toggleWatch, queryOpen: routeSearch,
+    closeSearch: () => searchRoutes(false), chosen: routeId, select: id => { selectRoute(id); selectMethod(undefined) },
+  }
   const pending = source.catalog.threadState === 'pending'
   return <BranchNotes.Provider value={notes}><main className={`app ${wide ? 'focus-mode' : ''} ${inspecting && view !== 'journal' && project == null && hasEvents ? 'inspecting' : ''}`}
     onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); drag(true) } }}
@@ -354,7 +365,7 @@ export function App({ recover }: { recover: boolean }) {
         </button>}
         <i className="divider" />
         <button className="action" aria-label="导入" title="导入 Codex JSONL 或 JSON 快照" onClick={upload}><Upload /><span>导入</span></button>
-        {project == null && <button className="action" aria-label="导出" title={routes ? '导出方向摘要' : '导出报告'} disabled={!hasEvents || routes && book.pending} onClick={() => openModal('export')}><Download /><span>导出</span></button>}
+        {project == null && <button className="action" aria-label="导出" title={routes ? summary ? '导出方向摘要' : '导出路线复盘' : '导出报告'} disabled={!hasEvents || routes && (book.pending || !task)} onClick={() => openModal('export')}><Download /><span>导出</span></button>}
         <button className="icon" title="偏好设置" aria-label="偏好设置" onClick={() => openModal('settings')}><Settings2 /></button>
       </div>
     </header>}
@@ -364,6 +375,8 @@ export function App({ recover }: { recover: boolean }) {
           <Icon />{title}{key === 'knowledge' && concepts.length > 0 && <small>{concepts.length}</small>}</button>)}
       </nav>
       <div className="view-tools">
+        {routes && <button className={'action' + (summary ? ' on' : '')} aria-label="对话概览" aria-pressed={summary} title={summary ? '返回技术路线树' : '切换到对话概览'}
+          onClick={() => { summarize(!summary); searchRoutes(false) }}><ListTree /><span>{summary ? '返回路线树' : '对话概览'}</span></button>}
         <button className="quick-search" title="搜索当前会话 (Ctrl K)" aria-label="搜索当前会话" onClick={runSearch} disabled={!hasEvents}><Search /><span>搜索</span><kbd>Ctrl K</kbd></button>
         {view === 'tree' && <>
           <div ref={popoverRef} className="filter-wrap">
@@ -404,10 +417,8 @@ export function App({ recover }: { recover: boolean }) {
             <button className="btn primary" onClick={() => openModal('switch')}>选择会话</button>
             <button className="btn" onClick={returnToThread}>重新匹配</button>
           </div>}
-        </Blank> : hasEvents && routes ? <Directions key={session.id} book={book} inspect={reveal}
-          complete={!source.browsing && !player.replaying} reset={fullRoute}
-          following={source.live ? watching : undefined} toggle={toggleWatch} queryOpen={routeSearch}
-          closeSearch={() => searchRoutes(false)} chosen={routeId} select={selectRoute} /> : hasEvents ? <>
+        </Blank> : hasEvents && routes ? summary ? <Directions key={session.id} {...routeProps} /> :
+          <Solutions key={session.id} {...routeProps} tree={solutions} method={method} selectMethod={selectMethod} /> : hasEvents ? <>
           {view === 'tree' && <>
             <Tree key={identity} nodes={nodes} focus={node?.id} select={goNode} relation={link} filter={filter} minimap={settings.mini} compare={pin} wide={wide} expand={expand} />
             {inspecting && node && <Inspector key={node.id} atlas={atlas} node={node} detail={detail} tab={tab} close={hide}
@@ -424,7 +435,7 @@ export function App({ recover }: { recover: boolean }) {
             <button className="icon small" aria-label="取消对比" onClick={() => compare(undefined)}><X /></button></div>}
         </> : attached && !segmented && source.live && !source.error ?
           <Blank icon={MessageSquareText} title="本对话还没有可展示的事件"
-            hint={watching ? '发出消息或执行操作后，方向图会自动更新。' : '已暂停读取本对话的新记录。'}>
+            hint={watching ? '发出消息或执行操作后，路线树会自动更新。' : '已暂停读取本对话的新记录。'}>
             {!watching && <button className="btn primary" onClick={toggleWatch}>跟随最新</button>}
           </Blank> :
           <Blank icon={FileJson} title="当前片段没有可展示的事件" hint={segmented ? '使用上方的“定位片段”查看文件中的其他位置。' : '请检查文件格式，或选择其他会话。'}>
@@ -454,7 +465,7 @@ export function App({ recover }: { recover: boolean }) {
       store={value => { const next = { ...edits }; if (value) next[node.id] = value; else delete next[node.id]; correct(next) }} />}
     {modal === 'revisit' && node && <Revisit node={node} title={session.title} close={close} />}
     {modal === 'compare' && left && right && <Compare a={left} b={right} atlas={atlas} close={close} change={(a,b) => setPair([a.id, b.id])} />}
-    {modal === 'export' && (routes ? <RouteExport book={book} close={close} toast={notify} /> :
+    {modal === 'export' && (routes ? <RouteExport book={book} tree={solutions} close={close} toast={notify} /> :
       <Export segment={source.segment} atlas={atlas} marks={marks} cursor={player.index} close={close} toast={notify} />)}
   </main></BranchNotes.Provider>
 }

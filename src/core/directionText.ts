@@ -26,9 +26,9 @@ export function concise(s: string, length = 64) {
   return lead.length > Math.min(18, length / 2) ? brief(lead, length) : brief(text, length)
 }
 
-export const followUp = /^(?:继续(?:吧|做|推进|优化|进行|执行)?|好(?:的|啊)?|是的|按(?:你|原|此).{0,12}(?:来|做|办|继续|执行)|就按这个|没问题|可以|确认|同意|行|对|ok(?:ay)?|go ahead|sounds good|keep going|continue|yes)[。\s！!.]*$/i
-export const clarification = /^(?:不[，,]|不对|(?:我|其实我)?(?:的意思是|是说|说的是|指的是|想说的是|要的(?:是|不是))|不是.{1,58}(?:而是|是|我要)|改成|改为|换成|换个|不要.{1,45}(?:而是|改|换)|I (?:meant|mean)|not .{1,50} but |instead[,\s]|actually[,\s])/i
-const goalPhrase = /(?:^|[，,：:]\s*)(?:我(?:想要|希望|想|要|需要)|请(?!求|示|假|问)(?:帮我)?|帮我|I (?:want|need)(?: you)? to |please )\s*(?:能够|能|让我|直接|帮我|可以)?\s*(.+)/i
+export const followUp = /^(?:请?(?:只)?(?:复盘|回顾|总结)(?:刚才|这个|本次|当前|之前).{0,24}(?:技术路线|方案取舍|尝试过的方案)|(?:继续(?:吧|做|推进|优化|进行|执行)?|好(?:的|啊)?|是的|按(?:你|原|此).{0,12}(?:来|做|办|继续|执行)|就按这个|没问题|可以|确认|同意|行|对|ok(?:ay)?|go ahead|sounds good|keep going|continue|yes)[。\s！!.]*$)/i
+export const clarification = /^(?:不[，,]|不对|(?:我|其实我)?(?:的意思是|是说|说的是|指的是|想说的是|要的(?:是|不是))|(?:这|现在|你|目前|上[一个]版).{0,80}?[，,。；]\s*我(?:真正)?(?:要的|指的|想要的)是|不是.{1,58}(?:而是|是|我要)|改成|改为|换成|换个|不要.{1,45}(?:而是|改|换)|I (?:meant|mean)|not .{1,50} but |instead[,\s]|actually[,\s])/i
+const goalPhrase = /(?:^|[，,：:]\s*)(?:我(?:想要|希望|想|要|需要)(?:的是)?|请(?!求|示|假|问)(?:帮我)?|帮我|I (?:want|need)(?: you)? to |please )\s*(?:能够|能|让我|直接|帮我|可以)?\s*(.+)/i
 const goalAction = /(?:^|[，,：:]\s*)((?:开发|设计|实现|创建|新建|制作|解决|修复|排查|重构|优化|增加|新增|提供|添加|把|改进|支持|接入|构建|分析|研究|调查|比较|验证|生成|完成|部署|发布|集成|改造|改成|切换到|展示|显示|可视化).{3,})/
 export function objective(text: string, fallback: string) {
   const lines = sentences(text)

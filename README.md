@@ -1,29 +1,29 @@
 # AgentAtlas
 
-在 Codex 对话旁看清**目标是什么，试过哪些路线，为什么改道，最后验证了什么**。先看整条对话的方向图；需要核对时，再点进原话、补丁和检查结果。
+**一个任务，一棵技术路线树。** 在 Codex 对话旁比较 Agent 试过的方案，看每条路线为什么值得试、哪里碰了壁，以及最后选用了哪个版本。点击分支可追溯到公开说明、补丁或检查结果。
 
-[在 Codex 中安装](docs/codex.md) · [快速上手](docs/quickstart.md) · [数据和证据说明](docs/evidence.md) · [下载 v0.0.1](https://github.com/IcebearHound/AgentAtlas/releases/tag/v0.0.1)
+[在 Codex 中安装](docs/codex.md) · [快速上手](docs/quickstart.md) · [数据和证据说明](docs/evidence.md) · [历史版本 v0.0.1](https://github.com/IcebearHound/AgentAtlas/releases/tag/v0.0.1)
+
+<img src="docs/images/panel-decisions.png" width="590" alt="一个消息推送任务：短轮询太慢，代理不支持 WebSocket，最终用服务端推送并补上断线续传">
+
+示例中，短轮询能复用现有接口，但延迟达到 2.1 秒。WebSocket 支持双向通信，旧代理却不支持协议升级。服务端推送解决了延迟问题，重连时仍会丢消息。绿色分支继续往下，指向**服务端推送 → 增加断线续传**：P95 为 180 ms，重连后零丢失。
 
 ## 在 Codex 对话旁打开
 
-在仓库根目录依次运行 `npm ci`、`npm run build`、`npm run codex:install`。安装一次，本机各项目共用。需要 Node.js 22.16+ 和支持对话应用的 Codex 桌面版。**方向图在当前源码和 0.0.3 构建中提供**；旧版 v0.0.1 没有这个入口。已装过面板的用户见[更新说明](docs/codex.md)。
+在仓库根目录依次运行 `npm ci`、`npm run build`、`npm run codex:install`。安装一次，本机各项目共用。需要 Node.js 22.16+ 和支持对话应用的 Codex 桌面版。**路线树从 0.0.4 开始提供**。已装过面板的用户见[更新说明](docs/codex.md)。
 
 1. 在对话右侧点 **＋ → 自定义 → 勾选 AgentAtlas → 完成**，然后点 **AgentAtlas**。
 2. 看到绿色 **本对话**，说明已按对话 ID 定位到本机记录。若记录尚未写入，面板会等待，不会打开同项目里时间最近的另一条对话。
-3. **方向图**顶部显示当前方向。沿编号看目标，展开一项查看取舍、验证和待核对的问题。点有箭头的说明，直接打开当时的证据。点 **导出** 可复制一份适合交接的方向摘要。
+3. 在 **路线树** 左上角切换任务。不同做法并排，改进挂在原方案下面。点击路线看动机、发现和取舍；点击带箭头的说明核对证据。点击绿色的 **最终采用** 可重新定位选中的方案。
 4. 点左上角标题可以切换项目、会话或导入记录。点定位图标回到本对话。
-
-<img src="docs/images/panel-routes.png" width="590" alt="在 Codex 面板按目标追溯缓存隔离、向量检索、回归测试和线程池排查的选择与结果">
-
-在这条合成对话中，降低搜索宽度使召回率只有 91.2%，低于要求的 95%，所以改用批量读取向量 ID。展开第二个目标就能核对两次实测。后续的线程池排查有计划，但还没有结果。
 
 ## 其他入口
 
 | 你现在要做什么 | 入口 |
 | --- | --- |
-| 在 VS Code 中看当前项目 | [下载 VSIX](https://github.com/IcebearHound/AgentAtlas/releases/download/v0.0.1/AgentAtlas-0.0.1.vsix)，从 VSIX 安装后运行 **AgentAtlas: 打开探索工作台**。也可以右键本机 JSONL 文件，选 **AgentAtlas: 跟踪 JSONL 会话**。 |
-| 自动识别本机 Codex 记录 | [下载并解压便携包](https://github.com/IcebearHound/AgentAtlas/releases/download/v0.0.1/AgentAtlas-0.0.1-portable.zip)。Windows 双击 `Start-AgentAtlas.cmd`，也可以把项目文件夹或 JSONL 拖到启动器上。其他平台运行 `node dist/server.cjs --open`。需要 Node.js 22.16+。 |
-| 不启动服务，只读一份文件 | [下载独立 HTML](https://github.com/IcebearHound/AgentAtlas/releases/download/v0.0.1/AgentAtlas-0.0.1.html)，在浏览器打开后拖入记录。可用 [样例文件](examples/cache-visibility.jsonl) 练习。 |
+| 在 VS Code 中看当前项目 | 从 VSIX 安装后运行 **AgentAtlas: 打开探索工作台**。也可以右键本机 JSONL 文件，选 **AgentAtlas: 跟踪 JSONL 会话**。 |
+| 自动识别本机 Codex 记录 | 解压便携包。Windows 双击 `Start-AgentAtlas.cmd`，也可以把项目文件夹或 JSONL 拖到启动器上。其他平台运行 `node dist/server.cjs --open`。需要 Node.js 22.16+。 |
+| 不启动服务，只读一份文件 | 在浏览器打开 `dist/AgentAtlas.html`，拖入记录。可用 [样例文件](examples/cache-visibility.jsonl) 练习。 |
 
 GitHub 自动生成的 Source code 压缩包只含源码。要生成 Codex 安装包、VSIX、便携包和独立 HTML，请按[开发与打包](#开发与打包)运行 `npm run package`，产物保存在 `release/`。
 
@@ -31,7 +31,7 @@ GitHub 自动生成的 Source code 压缩包只含源码。要生成 Codex 安�
 
 ## 三分钟看一次失败怎样被修正
 
-1. 点左上角对话名 → **打开示例会话**。示例是人工编写的 SeekDB 检索场景，未读取你的项目作为演示素材。
+1. 点左上角对话名 → **打开示例会话**。在路线树里找到共享缓存失败后分出的快照隔离方案，再切到 **执行树**。这是人工编写的 SeekDB 检索场景。
 2. 双击 **B · 复用向量 ID**。在“证据”里找到实际值 187 和期望值 204。点[失败复盘](docs/images/review.png)，核对后续测试及中间的补丁。两次命令不同，先确认后一次也覆盖了 `Snapshot.Visibility`。
 3. 选中 **B1 · 按快照隔离缓存**，在“验证结果”里点 **对比 A**。示例的 P95 从 126 ms 降至 38 ms，Recall@10 保持 97.8%。核对两边的命令后再判断可比性。
 4. 点 **事务快照**。详情里的红、蓝、绿三个标记分别定位失败、修改和通过。切换“我的掌握”，给出自己的判断。自测答对不会自动把你改成“已掌握”。
@@ -41,7 +41,8 @@ GitHub 自动生成的 Source code 压缩包只含源码。要生成 Codex 安�
 
 ## 用在自己的项目里
 
-- **方向图**：跨片段提取目标和公开说明。澄清、备选、排除、改道和验证都留在对应目标下。`Ctrl+K` 搜索方案或结果。没有公开说明时，只归纳有记录的改动、涉及范围与检查。
+- **路线树**：`Ctrl+K` 搜索当前任务中的方案、发现和取舍。点 **导出** 保存当前任务的分层复盘。想看所有请求时，点搜索旁的 **对话概览**。
+- **证据不足时**：检查通过与最终采用分别判定。没有明确选择时会显示“尚无最终采用记录”。只有工具调用时不编造方案。可复制面板内的复盘提问，粘贴到原对话请 Agent 补充公开依据。
 - **执行树**：按公开说明、工具、修改和检查分组。点连线看分组理由或修正上游，点节点详情中的笔形按钮给尝试起别名、记录取舍。这里的分组不是 Git 分支。
 - **项目总览**：点项目名查看同一工作目录的会话。知识对照按对话分列，点色块直达对应概念。“会话关系”只连元数据明确记载的父子和派生对话。
 - **知识边界**：证据缺口来自可见检查，学习清单来自个人自评。用“项目术语”添加业务名称、标识符别名和自测问题，可先预览命中的事件。
@@ -70,9 +71,9 @@ npm start -- --open
 ```sh
 npm run verify
 npm run package
-npm run test:codex -- release/AgentAtlas-0.0.3-codex.zip
+npm run test:codex -- release/AgentAtlas-0.0.4-codex.zip
 npm run test:portable
-node scripts/test-extension.mjs release/AgentAtlas-0.0.3.vsix
+node scripts/test-extension.mjs release/AgentAtlas-0.0.4.vsix
 ```
 
 - `verify` 执行类型检查、核心测试、构建与 Playwright 端到端用例。Windows 优先使用已安装的 Chrome 或 Edge。没有可用浏览器时先运行 `npx playwright install chromium`，或用 `BROWSER_CHANNEL` 指定通道。

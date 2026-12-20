@@ -34,6 +34,7 @@ event(192, 'edit', '更新缓存键', { files: [file], diff: '*** Update File: s
 event(217, 'check', '快照隔离测试通过', { files: [test], command: './tests --filter Snapshot.*', output: 'PASS  Snapshot.Visibility\nPASS  Snapshot.RepeatedRead\nPASS  Snapshot.ConcurrentWrite\n3 passed · 0 failed', exit: 0, duration: 4270 })
 event(236, 'check', '检索基准达标', { command: './bench vector-search --samples 10000 --warmup 500 --p95-max 50', output: 'PASS  P95: 38 ms (基线 126 ms)\nRecall@10: 97.8% · 10,000 queries\nCache hits: 82.4%', exit: 0, duration: 16540 })
 branch('verify', 'isolate', 244, '验证事务一致性', '并发写入时重复读取同一个键，检查快照在整个事务内是否仍然稳定。', '小规模检查通过后，对并发写入场景补充回归测试。')
+entries.at(-1)!.example!.decision = '采用按快照隔离的缓存：延迟和召回率都达标，且通过了跨快照可见性检查。'
 event(271, 'edit', '补充并发回归测试', { files: [test], diff: '*** Update File: tests/vector/snapshot_test.cpp\n@@ -104,0 +104,6 @@\n+TEST(Snapshot, StableRead) {\n+  auto txn = begin_snapshot();\n+  auto first = lookup(txn, key);\n+  update_in_other_txn(key);\n+  EXPECT_EQ(first, lookup(txn, key));\n+}', duration: 820 })
 event(303, 'check', '事务回归测试通过', { command: './tests --filter Snapshot.* --repeat 100', output: 'PASS  400 assertions · 100 iterations\n0 snapshot mismatches', files: [test], exit: 0, duration: 25000 })
 branch('parallel', 'root', 313, '分析并发调度', '检查工作线程的排队时间，判断高负载下尾延迟是否仍受线程池限制。', '已有方案达到当前负载目标，另行观察高并发场景。', 'ALTERNATIVE_TO')

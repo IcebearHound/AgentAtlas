@@ -7,6 +7,7 @@ import { changes, checkPoint, handover, leadingPath, milestones, recoveryLine, r
 import type { Reference } from '../core/directionFacts.ts'
 import { concise, prose } from '../core/directionText.ts'
 import { brief } from '../core/types.ts'
+import { solutionReport, type SolutionTree } from '../core/solutions.ts'
 import type { Overview } from './useDirections.ts'
 import { copy, save } from './bridge.ts'
 import { Blank, Dialog } from './shared.tsx'
@@ -140,10 +141,11 @@ function match(g: Direction, q: string) {
     p.checks.some(v => has(v.detail) || has(v.label)) || p.work.some(w => w.files.some(has) || w.symbols.some(has) || w.changes.some(c => has(c.text))))
 }
 
-export function Directions({ book, inspect, complete, reset, following, toggle, queryOpen, closeSearch, chosen, select }: {
+export interface RouteProps {
   book: Overview; inspect: Inspect; complete: boolean; reset: () => void; following?: boolean; toggle: () => void
   queryOpen: boolean; closeSearch: () => void; chosen?: string; select: (id?: string) => void
-}) {
+}
+export function Directions({ book, inspect, complete, reset, following, toggle, queryOpen, closeSearch, chosen, select }: RouteProps) {
   const { map, error, pending, skipped, progress, retry, scope } = book
   const [query, search] = useState('')
   const [expanded, expand] = useState(false)
@@ -244,24 +246,25 @@ export function Directions({ book, inspect, complete, reset, following, toggle, 
   </section>
 }
 
-export function RouteExport({ book, close, toast }: { book: Overview; close: () => void; toast: (s: string) => void }) {
+export function RouteExport({ book, tree, close, toast }: { book: Overview; tree?: SolutionTree; close: () => void; toast: (s: string) => void }) {
   const [error, fail] = useState('')
-  const text = book.map ? handover(book.map, book.scope) : ''
+  const title = tree ? '路线复盘' : '方向摘要'
+  const text = tree ? solutionReport(tree, book.scope) : book.map ? handover(book.map, book.scope) : ''
   const copyReport = async () => {
-    try { await copy(text); toast('已复制方向摘要'); close() } catch { fail('剪贴板不可用，请选中下方文字后复制。') }
+    try { await copy(text); toast('已复制' + title); close() } catch { fail('剪贴板不可用，请选中下方文字后复制。') }
   }
   const download = async () => {
     try {
-      if (await save('AgentAtlas-directions-' + new Date().toISOString().slice(0,10) + '.md', text)) {
-        toast('已生成方向摘要'); close()
+      if (await save((tree ? 'AgentAtlas-solutions-' : 'AgentAtlas-directions-') + new Date().toISOString().slice(0,10) + '.md', text)) {
+        toast('已生成' + title); close()
       } else fail('未完成下载，可以复制下方摘要。')
     } catch { fail('未完成下载，可以复制下方摘要。') }
   }
-  return <Dialog title="导出方向摘要" icon={ClipboardList} close={close} footer={<>
+  return <Dialog title={'导出' + title} icon={ClipboardList} close={close} footer={<>
     <button className="btn" onClick={download}><Download />保存 Markdown</button>
     <button className="btn primary" onClick={copyReport}><Copy />复制摘要</button>
   </>}>
-    <p className="muted-copy">{error || book.scope + ' · 包含目标、取舍与结果，分享前请核对项目内容。'}</p>
-    <textarea aria-label="方向摘要" className="prompt-editor" readOnly value={text} onFocus={e => e.target.select()} />
+    <p className="muted-copy">{error || book.scope + (tree ? ' · 仅导出所选任务的技术路线及依据。' : ' · 包含目标、取舍与结果，分享前请核对项目内容。')}</p>
+    <textarea aria-label={title} className="prompt-editor" readOnly value={text} onFocus={e => e.target.select()} />
   </Dialog>
 }

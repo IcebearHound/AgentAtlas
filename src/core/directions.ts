@@ -36,6 +36,8 @@ export interface Direction {
   id: string
   title: string
   request?: Statement
+  /** Same bounded landmarks, in task order, before the overview shortens them. */
+  facts: DirectionFact[]
   paths: Approach[]
   ended?: Verdict
   current: boolean
@@ -330,7 +332,7 @@ export function buildDirections(facts: DirectionFact[], title: string): Directio
   function start(s?: Statement) {
     const id = s?.id || 'earlier'
     const goal: Direction = { id, title: s?.example?.title || objective(s?.text || '', title),
-      request: s, paths: [route(id, 'start')], current: false }
+      request: s, facts: [], paths: [route(id, 'start')], current: false }
     const context = s && sentences(s.text).find(line => problemCue.test(line) && !line.includes(goal.title))
     if (s && context) goal.context = highlight(s, '缘由', context)
     goals.push(goal)
@@ -342,6 +344,7 @@ export function buildDirections(facts: DirectionFact[], title: string): Directio
       const text = prose(s.text)
       if (!text) continue
       if (active && chooseOption(active, text)) {
+        active.facts.push({ ...s, type: 'choice' })
         declare(active, { ...s, type: 'choice' })
         active.ended = undefined
         continue
@@ -351,6 +354,7 @@ export function buildDirections(facts: DirectionFact[], title: string): Directio
         continue
       }
       if (active && clarification.test(text)) {
+        active.facts.push(s)
         const path = route(s.id, 'clarify', objective(text, title))
         path.origin = s
         path.reason = highlight(s, '你补充', text, 'active')
@@ -365,6 +369,13 @@ export function buildDirections(facts: DirectionFact[], title: string): Directio
     }
     if (!active && s.type === 'end') continue
     active ??= start()
+    if ('text' in s) {
+      const g = s.type === 'progress' || s.type === 'answer' ? owner(goals, s, active) : active
+      g.facts.push(s)
+      declare(g, s)
+      continue
+    }
+    active.facts.push(s)
     let path = leadingPath(active)
     if (path.named && !path.selected && ['work','check','revert','measurement'].includes(s.type)) {
       // Evidence with no explicit selection must not validate a listed candidate.
@@ -380,10 +391,6 @@ export function buildDirections(facts: DirectionFact[], title: string): Directio
     if (s.type === 'work') path.work.push(s)
     else if (s.type === 'end') active.ended = s
     else if (s.type === 'check' || s.type === 'measurement' || s.type === 'revert') path.checks.push(s)
-    else if ('text' in s) {
-      const g = s.type === 'progress' || s.type === 'answer' ? owner(goals, s, active) : active
-      declare(g, s)
-    }
   }
   if (active) active.current = !active.ended
   let landmarks = 0

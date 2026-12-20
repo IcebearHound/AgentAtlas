@@ -36,7 +36,7 @@ serveStdio(() => {
   const reader = new PanelReader()
   // Entrypoints are invoked with {}. Do not populate the transcript with local data.
   server.registerTool(PANEL_TOOL, {
-    title: 'AgentAtlas', icons, description: '查看整条对话的探索方向、方案取舍与验证结果，回到执行证据和知识边界。',
+    title: 'AgentAtlas', icons, description: '画出当前任务的技术路线树，比较尝试动机、验证结果、放弃依据与最终方案。',
     inputSchema: z.strictObject({}), annotations,
     _meta: {
       ui: { resourceUri: PANEL_URI, visibility: ['app'], entrypoints },

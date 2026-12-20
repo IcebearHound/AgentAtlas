@@ -35,7 +35,7 @@ export interface Entry {
   truncated?: boolean
   tokens?: number
   /** Only used for authored, labelled example traces. Never accepted from untrusted logs. */
-  example?: { key: string; parent?: string; relation?: Relation; reason?: string; hypothesis?: string }
+  example?: { key: string; parent?: string; relation?: Relation; reason?: string; hypothesis?: string; decision?: string }
 }
 
 export interface Session {

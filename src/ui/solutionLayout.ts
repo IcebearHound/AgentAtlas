@@ -1,0 +1,87 @@
+import { hierarchy, tree } from 'd3-hierarchy'
+import { isAdopted, type Solution, type SolutionTree } from '../core/solutions.ts'
+import type { Box, Bounds } from './Canvas.tsx'
+
+export interface Vertex {
+  id: string
+  kind: 'root' | 'route' | 'finding'
+  parent?: string
+  route?: Solution
+  code?: string
+  count?: number
+  chosen?: boolean
+  children?: Vertex[]
+}
+
+export function solutionColor(s: Solution) {
+  if (isAdopted(s)) return 'green'
+  if (s.state === 'discarded' || s.state === 'failed' || s.state === 'reverted') return 'red'
+  if (s.state === 'limited' || s.state === 'replaced' || s.state === 'retest') return 'amber'
+  return s.state === 'planned' || s.state === 'unselected' ? 'gray' : 'blue'
+}
+
+/** A single rooted hierarchy. Alternative approaches are siblings, not a
+ * chronological path. A terminal observation is not itself another method. */
+export function layout(data: SolutionTree, folded: Set<string>, size: Bounds) {
+  const byParent = new Map<string, Solution[]>()
+  for (const s of data.routes) {
+    const key = s.parent || 'root'
+    if (!byParent.has(key)) byParent.set(key, [])
+    byParent.get(key)!.push(s)
+  }
+
+  const routes = (id: string, prefix?: string): Vertex[] => (byParent.get(id) || []).map((s, i) => {
+    const code = (s.key && s.key.length <= 3 ? s.key : undefined) ||
+      (prefix ? prefix + '.' + (i + 1) : i < 26 ? String.fromCharCode(65 + i) : String(i + 1))
+    const children = routes(s.id, code)
+    return { id: s.id, route: s, parent: id, kind: 'route', code, count: children.length,
+      chosen: isAdopted(s) || children.some(c => c.chosen), children: folded.has(s.id) ? [] : children }
+  })
+  const root: Vertex = { id: 'root', kind: 'root', children: routes('root') }
+  const structure = hierarchy(root)
+  const columns = structure.leaves().length
+  const { width, height } = size
+  const sideways = width < 530 && columns >= 3 && structure.height === 1
+  const short = height < 430
+  const narrow = width < 530
+  const gap = narrow ? 10 : width < 780 ? 18 : 30
+  const available = width - (narrow ? 22 : 44)
+  const projected = (available - gap * (columns - 1)) / columns
+  const cardWidth = sideways ? Math.max(162, width * .62) : Math.max(narrow ? 111 : 151, Math.min(projected, columns <= 2 ? 246 : 218))
+  const thin = cardWidth < 156
+  const compact = !sideways && (structure.height >= 3 && short || structure.height >= 2 && (height < 385 || projected < 110) || columns > 5)
+  const nodeHeight = compact ? 88 : sideways ? (short ? 99 : 113) : (thin ? 128 : short ? 116 : 128)
+  const rootHeight = sideways ? 126 : data.task.title.length > 17 ? 84 : 68
+  const rootWidth = sideways ? Math.min(155, Math.max(100, width * .245)) : Math.min(328, Math.max(216, data.task.title.length * 17 + 64))
+  const levels = structure.height
+  if (!sideways && !compact) for (const node of structure.leaves()) {
+    const { route, count, id, chosen } = node.data
+    const room = node.depth < levels || node.depth === 1 && height >= 370 || node.depth === 2 && height >= 606
+    if (room && route && !count && (route.finding || route.decision)) {
+      node.data.children = [{ id: id + '/finding', kind: 'finding', route, parent: id, chosen }]
+    }
+  }
+  const gapY = short ? 34 : levels >= 2 && height < 530 ? 42 : 58
+  const axis = (sideways ? nodeHeight : cardWidth) + gap
+  const graph = tree<Vertex>().nodeSize([axis, 1]).separation(() => 1)(hierarchy(root))
+  const info = new Map<string, Vertex>()
+  const items: Box[] = graph.descendants().map(n => {
+    const { id, kind, route } = n.data
+    info.set(id, n.data)
+    const color = route ? 'var(--' + solutionColor(route) + ')' : 'var(--primary)'
+    if (kind === 'root') return { id, x: 0, y: 0, w: rootWidth, h: rootHeight, color }
+    const h = kind === 'route' ? nodeHeight : thin ? 104 : 88
+    const y = rootHeight / 2 + gapY + (n.depth - 1) * (nodeHeight + gapY) + h / 2 - (kind === 'finding' ? gapY * .35 : 0)
+    return { id, color, h, w: cardWidth, x: sideways ? rootWidth / 2 + 34 + cardWidth / 2 : n.x, y: sideways ? n.x : y }
+  })
+  return { items, info, sideways, thin, compact }
+}
+
+export function curve(a: Box, b: Box, sideways: boolean) {
+  const x = a.x + (sideways ? a.w / 2 : 0), y = a.y + (sideways ? 0 : a.h / 2)
+  const endX = b.x - (sideways ? b.w / 2 : 0), endY = b.y - (sideways ? 0 : b.h / 2)
+  const dx = (endX - x) * .64, dy = (endY - y) * .64
+  const d = sideways ? `M${x},${y} C${x + dx},${y} ${endX - dx},${endY} ${endX},${endY}` :
+    `M${x},${y} C${x},${y + dy} ${endX},${endY - dy} ${endX},${endY}`
+  return { d, x, y, endX, endY }
+}

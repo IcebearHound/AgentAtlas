@@ -66,9 +66,13 @@ function difference(a: string, b: string) {
   if (before && after && before[1] === after[1] && before[2] !== after[2] && !privateName.test(before[1]))
     return before[1] + '：' + before[2] + ' → ' + after[2]
   const older = a.match(call), newer = b.match(call)
-  if (!older || !newer || older[1] !== newer[1] || privateName.test(older[1])) return
+  if (!older || !newer || privateName.test(older[1]) || privateName.test(newer[1])) return
   const oldArgs = older[2].split(',').map(a => a.trim())
   const args = newer[2].split(',').map(a => a.trim())
+  if (older[1] !== newer[1]) {
+    if (oldArgs.join(',') === args.join(',')) return older[1] + ' → ' + newer[1]
+    return
+  }
   if (args.length !== oldArgs.length + 1 || !args.every(s => /^[a-zA-Z_][\w.]{0,38}$/.test(s))) return
   const extra = args.find(s => !oldArgs.includes(s))
   if (extra && !privateName.test(extra) && args.filter(s => s !== extra).join(',') === oldArgs.join(','))

@@ -200,7 +200,7 @@ export function Preferences({ close, settings, change, connected, trace, count, 
       <small>{panel ? '按对话 ID 匹配本机记录。切换后，点击定位图标返回本对话。' : standalone ? 'JSONL 在浏览器内解析。' : trace ? '只跟踪指定的 JSONL 文件，不扫描会话目录。' : '从 CODEX_HOME 或 ~/.codex/sessions 只读加载，不上传记录。'}</small></div><ShieldCheck size={19} /></div>
     <div className="help-text">
       <h4>AgentAtlas {ATLAS_VERSION} · 读图说明</h4>
-      <p>方向图从公开请求、方案和检查中归纳目标与取舍。点进展可核对原始记录。执行树按编辑、检查与重试分组，点连线可校正关系。通过只对应具体检查，虚线表示未执行的计划。</p>
+      <p>路线树按任务绘制候选方案和改进分支。点路线看为什么尝试、发现和取舍，点依据可回到原始记录。检查通过不代表最终采用。执行树按编辑、检查与重试分组，点连线可校正关系。</p>
       <p>知识图按本地规则识别概念。连线表示同一节点内共现，线越粗，共现越多。掌握程度由你自评，保存在当前浏览器或扩展中。</p>
       <p>拖动画布或节点，滚轮缩放。双击失败节点看证据。Ctrl K 搜索，F 专注，← / → 逐条回放。</p>
     </div>
