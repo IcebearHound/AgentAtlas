@@ -5,6 +5,7 @@ import { flattenRoutes, goalName, verdict, type Citation, type RouteNode, type R
 import { similar, statementLabel, statements, type Point } from './narrative.ts'
 import { anchors } from './directionText.ts'
 import { safe } from './report.ts'
+import { explicitQuestions } from './questionTopics.ts'
 
 export interface Insight {
   kind: 'knowledge' | 'limit' | 'open' | 'proposal'
@@ -16,6 +17,7 @@ export interface Insight {
 export interface Topic {
   id: string
   label: string
+  number?: number
   problem?: string
   period?: string
   insights: Insight[]
@@ -81,6 +83,14 @@ export function knowledgeMap(map: DirectionMap, review?: RouteReview): Knowledge
   const first = map.goals.find(g => !g.side && g.request) || map.goals.find(g => g.request)
   const goal = first?.request
   const title = first ? first.title : map.top
+  const outline = explicitQuestions(map, review?.through)
+  const other = outline ? { ...map, goals: outline.remaining } : map
+  const inferred = inferredTopics(other, title, review)
+  return { goal, title: outline?.title || title, reviewed: inferred.reviewed, topics: outline
+    ? [...outline.topics.map(order), ...inferred.topics, ...outline.sides.map(order)] : inferred.topics }
+}
+
+function inferredTopics(map: DirectionMap, title: string, review?: RouteReview) {
   const reviewed = (review?.roots || []).flatMap(r => readReview(r) || []).map(order)
   const topics = new Map<string, Topic>()
   const newer = (f: Reference) => !review || !!f.side || Number(f.id.slice(f.id.lastIndexOf(':') + 1)) > review.through
@@ -127,7 +137,7 @@ export function knowledgeMap(map: DirectionMap, review?: RouteReview): Knowledge
       (t.id.startsWith('goal/') ? -10 : 0) : -1
   }
   const active = [...topics.values()].map(order).sort((a,b) => relevance(b) - relevance(a))
-  return { goal, title, topics: [...reviewed,...active], reviewed: reviewed.length }
+  return { topics: [...reviewed,...active], reviewed: reviewed.length }
 }
 
 export function knowledgeReport(data: KnowledgeMap, scope: string) {
@@ -135,7 +145,8 @@ export function knowledgeReport(data: KnowledgeMap, scope: string) {
   const lines = ['# 知识边界 · ' + safe(data.title), '', safe(scope), '']
   for (const topic of data.topics) {
     lines.push('## ' + safe(topic.label) + (topic.period ? ' · ' + safe(topic.period) : ''), '')
-    if (topic.problem) lines.push('问题：' + safe(topic.problem), '')
+    if (topic.problem) lines.push('问题：' + safe(topic.problem) +
+      (topic.number && topic.question ? '（用户请求 · ' + safe(topic.question.id) + '）' : ''), '')
     if (!topic.insights.length) lines.push('没有可归纳的公开结论。')
     for (const p of topic.insights) {
       const refs = [...new Set(p.sources.map(s => s.source.id))].join('、')

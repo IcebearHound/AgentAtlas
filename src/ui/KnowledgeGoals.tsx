@@ -56,6 +56,19 @@ const groups = {
   proposal: { label:'探索中', tone:'blue', icon:Telescope },
 }
 const topicKey = (t: Topic) => 'topic:' + t.id
+// Typeset simple inline identifiers only. Keep unfamiliar TeX intact and
+// leave the original statement untouched for search and evidence navigation.
+function inline(text: string) {
+  if (!text.includes('$')) return text
+  return text.split(/(\$[^$\n]+\$)/).map((part,i) => {
+    if (!(i % 2)) return part
+    const value = part.slice(1,-1).replace(/\\mathrm\{(\w+)\}/g,'$1')
+      .replace(/\\gamma\b/g,'γ').replace(/\\alpha\b/g,'α').replace(/\\beta\b/g,'β')
+    const match = value.match(/^([\p{L}\d.]+)(?:_(?:\{(\w+)\}|(\w+)))?(\s*[=<>]\s*[\p{L}\d.]+)?$/u)
+    if (!match) return part
+    return <span className="inline-symbol" key={i}>{match[1]}{(match[2] || match[3]) && <sub>{match[2] || match[3]}</sub>}{match[4]}</span>
+  })
+}
 function Section({ topic, kind, reveal }: Pick<Props,'reveal'> & { topic: Topic; kind: Insight['kind'] }) {
   const [expanded, expand] = useState(false)
   const list = topic.insights.filter(i => i.kind === kind)
@@ -63,10 +76,10 @@ function Section({ topic, kind, reveal }: Pick<Props,'reveal'> & { topic: Topic;
   const {label,tone,icon:Icon} = groups[kind]
   const shown = kind === 'knowledge' ? 2 : 1
   return <section className={'insight-section ' + tone}>
-    <h3><Icon size={17}/>{label}{list.length > 1 && <small>{list.length}</small>}</h3>
+    <h3><Icon size={17}/>{topic.number && kind === 'knowledge' ? '公开报告的发现' : label}{list.length > 1 && <small>{list.length}</small>}</h3>
     {list.slice(0,expanded ? undefined : shown).map((i,n) =>
       <div className="insight" key={i.sources[0].source.id + '/' + n}>
-        <p data-fragment>{i.label && <b>{i.label} · </b>}{i.text}</p>
+        <p data-fragment>{i.label && <b>{i.label} · </b>}{inline(i.text)}</p>
         <div className="insight-origin">
           {i.sources.map(({source,label,text}, k) => <button key={k} title={text + '\n定位这条记录'} onClick={() => reveal(source)}>
             {label}{source.time ? ' · ' + shortDate(source.time) : ''}<ArrowUpRight size={13}/>
@@ -83,19 +96,23 @@ function TopicReader({ topic, marks, mark, topicSides, sideRatings, book, concep
   const side = topicSides.get(topic.id)
   const rating = (side ? sideRatings.get(side.id)?.[key] : marks[key]) || { state:'unconfirmed' }
   const evidence = new Set(topic.insights.flatMap(p => p.sources.map(s => s.source.id)))
-  const related = concepts.filter(c => c.group !== '语言' && c.group !== '项目模块' && c.group !== '项目术语' &&
+  const related = topic.number ? [] : concepts.filter(c => c.group !== '语言' && c.group !== '项目模块' && c.group !== '项目术语' &&
     c.entries.some(e => evidence.has(e.id))).slice(0,5)
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { if (ref.current) ref.current.scrollTop = scroll.get(key) || 0 }, [key,scroll])
-  const pending = !topic.insights.some(i => i.kind === 'knowledge')
   return <article className="topic-reader" ref={ref} aria-label="知识要点" onScroll={e => scroll.set(key,e.currentTarget.scrollTop)}>
-    <header><div><small>{topic.period ? '本地复盘 · ' + topic.period : '根据公开记录归纳'}</small><h2>{topic.label}</h2></div></header>
-    {topic.problem && <section className="topic-problem"><b>要解决的问题</b><p>{topic.problem}</p></section>}
+    <header><div><small>{topic.period ? '本地复盘 · ' + topic.period : '根据公开记录归纳'}</small><h2>{inline(topic.label)}</h2></div></header>
+    {topic.number && topic.question ?
+      <button className="topic-question original-question" onClick={() => reveal(topic.question!)}>
+        <span><b>问题 {topic.number} · 查看原文 <ArrowUpRight size={13}/></b>
+          {topic.problem && inline(topic.problem.startsWith(topic.label) ? topic.problem.slice(topic.label.length).replace(/^[：:?\s？。]+/,'') : topic.problem)}</span>
+      </button> :
+      topic.problem && <section className="topic-problem"><b>要解决的问题</b><p>{topic.problem}</p></section>}
     {!topic.problem && topic.question && topic.insights.length > 0 &&
       <button className="topic-question" title={topic.question.text} onClick={() => reveal(topic.question!)}>
         <MessageSquareText size={15}/><span>当时的目标 · {brief(topic.question.text,90)}</span><ArrowUpRight size={13}/>
       </button>}
-    {pending && <p className="no-conclusion"><FileQuestion size={15}/>还没有明确结论。{!topic.insights.length && '等待公开说明或实验结果。'}</p>}
+    {!topic.insights.length && <p className="no-conclusion"><FileQuestion size={15}/>还没有可对应到这个问题的公开答复。</p>}
     {(['knowledge','limit','open','proposal'] as const).map(kind =>
       <Section key={kind} topic={topic} kind={kind} reveal={reveal}/>)}
     <div className="topic-rating">
@@ -118,7 +135,7 @@ export function KnowledgeGoals(props: Props) {
   const { title, goal } = data
   const term = query?.trim().toLowerCase()
   const topics = !term ? data.topics : data.topics.flatMap(t => {
-    if ([t.label,t.problem,t.question?.text].some(s=>s?.toLowerCase().includes(term))) return [t]
+    if ([t.label,t.problem,t.number ? undefined : t.question?.text].some(s=>s?.toLowerCase().includes(term))) return [t]
     const insights = t.insights.filter(i=>[i.label,i.text].some(s=>s?.toLowerCase().includes(term)))
     return insights.length ? [{...t,insights}] : []
   })
@@ -154,9 +171,9 @@ export function KnowledgeGoals(props: Props) {
             const lead = t.insights[0]
             const side = props.topicSides.get(t.id)
             const state = (side ? props.sideRatings.get(side.id) : marks)?.[topicKey(t)]?.state
-            return <button className="topic-link" key={t.id} aria-pressed={t === active} onClick={() => choose(t.id)}>
-              <strong>{t.label}{state && state !== 'unconfirmed' && <small className={MASTERY[state].tone}>{MASTERY[state].label}</small>}</strong>
-              <span>{lead?.kind === 'proposal' ? '探索中 · ' : lead?.kind === 'open' ? '待确认 · ' : ''}{lead?.text || '等待公开说明'}</span>
+            return <button className="topic-link" key={t.id} data-question={t.number} aria-pressed={t === active} onClick={() => choose(t.id)}>
+              <strong>{inline(t.label)}{state && state !== 'unconfirmed' && <small className={MASTERY[state].tone}>{MASTERY[state].label}</small>}</strong>
+              <span>{lead?.kind === 'proposal' ? '探索中 · ' : lead?.kind === 'open' ? '待确认 · ' : lead?.kind === 'limit' ? '限制 · ' : ''}{inline(lead?.text || '待回答')}</span>
               <ChevronRight size={15}/>
             </button>
           })}

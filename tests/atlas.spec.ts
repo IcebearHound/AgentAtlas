@@ -1134,6 +1134,28 @@ test('chat reads long originals on demand, separates experiments and navigates b
   }
 })
 
+test('a paper outline stays searchable by question and links back to the request before any result',async({page})=>{
+  const rows = [message(1,'改进估计论文\n1. 定理 1 的假设：独立性是否必要？\n2. 定理 2 能否推广到多人？\n3. 参数区间过窄：常用阈值下是否成立？','user'),
+    cmd(2,'python verify.py --cache'),message(3,'定理 2 可能存在更一般的构造。')]
+  await page.goto(address+'/?demo')
+  await page.locator('input[type=file]').setInputFiles({name:'paper.jsonl',mimeType:'application/jsonl',buffer:Buffer.from(encode(rows))})
+  await expect(page.locator('.scope-label')).toHaveText('完整对话')
+  await action(page,'知识边界').click()
+  await expect(page.locator('.topic-link')).toHaveCount(3)
+  await expect(page.locator('.knowledge-goals')).not.toContainText(/缓存|Python/)
+  await page.locator('[data-question="2"]').click()
+  await expect(page.locator('.insight-section')).toContainText('可能存在')
+  await expect(page.locator('.insight-section.green')).toHaveCount(0)
+  await page.keyboard.press('Control+k')
+  await page.getByLabel('搜索目标与知识').fill('常用阈值')
+  await expect(page.locator('.topic-link')).toHaveCount(1)
+  await page.locator('.topic-link').click()
+  await page.locator('.original-question').click()
+  await expect(page.locator('.record[open]')).toContainText('独立性是否必要')
+  await action(page,'返回知识边界').click()
+  await expect(page.locator('.topic-reader h2')).toHaveText('参数区间过窄')
+})
+
 test('goal knowledge starts above file details, shows distinct limits, searches within the thread and preserves history',async({page})=>{
   const rows=[message(1,'避免不同租户看到彼此的订单','user'),cmd(2,'cat src/Order.ts',0,'untrusted term'),
     message(3,'不同租户必须隔离缓存键，否则会读到其他租户的数据。'),

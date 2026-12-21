@@ -51,6 +51,7 @@ export interface DirectionMap {
   prompts: { goal: string; prompt: Statement }[]
   current?: Direction
   top: string
+  conversationTitle?: string
   landmarks: number
 }
 
@@ -430,7 +431,7 @@ export function buildDirections(facts: DirectionFact[], title: string, stream?: 
       g.current && later && recent.label !== '你的选择' && last.tone !== 'issue' && !futureCue.test(recent.text)
         ? recent : last.result || recent
   }
-  return { goals, prompts, current: active, top: goals.find(g => g.request)?.title || title, landmarks }
+  return { goals, prompts, current: active, top: goals.find(g => g.request)?.title || title, conversationTitle: title, landmarks }
 }
 
 export interface AttachedFacts { id: string; title: string; facts: DirectionFact[] }
@@ -458,7 +459,7 @@ export function combinedDirections(main: DirectionFact[], title: string, sides: 
   const latest = (g: Direction) => g.facts.at(-1)?.order ?? first(g)
   goals.sort((a,b) => first(a) - first(b))
   const current = maps.flatMap(m => m.current || []).sort((a,b) => latest(a) - latest(b)).at(-1)
-  return { goals, current, top: maps[0].top, landmarks: maps.reduce((sum,m) => sum + m.landmarks, 0),
+  return { goals, current, top: maps[0].top, conversationTitle: maps[0].conversationTitle, landmarks: maps.reduce((sum,m) => sum + m.landmarks, 0),
     prompts: maps.flatMap(m => m.prompts).sort((a,b) => a.prompt.order! - b.prompt.order!) }
 }
 

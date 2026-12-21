@@ -35,7 +35,9 @@
 .topic-link:after{content:'';position:absolute;width:7px;height:7px;background:var(--paper);border:1.5px solid var(--edge);border-radius:50%;left:-15px;top:21px}
 .topic-link strong{font-size:15px;line-height:1.5}
 .topic-link small{font-size:11px;color:var(--status);margin-left:9px;white-space:nowrap}
-.topic-link span{font-size:13px;font-weight:400;line-height:1.7;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.topic-link>span{font-size:13px;font-weight:400;line-height:1.7;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.inline-symbol{white-space:nowrap;font-family:"Cambria Math",serif}
+.inline-symbol sub{font-size:.78em;line-height:0}
 .topic-link>svg{position:absolute;right:10px;top:18px;color:var(--quiet)}
 .topic-link[aria-pressed=true]{background:var(--tint)}
 .topic-link[aria-pressed=true] strong,.topic-link[aria-pressed=true]>svg{color:var(--deep)}
@@ -47,6 +49,12 @@
 .topic-problem b{color:var(--muted);font-size:12.5px}
 .topic-question{display:flex;text-align:left;white-space:normal;justify-content:flex-start;gap:8px;font-weight:400}
 .topic-question:hover{color:var(--primary)}
+.original-question b{display:flex;align-items:center;gap:3px;color:var(--deep);font-size:13px;margin-bottom:4px}
+.topic-list:has([data-question]){padding-left:46px}
+.topic-link[data-question]:before{left:-20px}
+.topic-link[data-question] strong{text-wrap:balance}
+.topic-link[data-question]:after{content:attr(data-question);display:grid;place-items:center;left:-32px;top:13px;width:24px;height:24px;border-radius:50%;font:550 13px var(--mono);color:var(--muted)}
+.topic-link[data-question][aria-pressed=true]:after{color:var(--paper);background:var(--primary)}
 .insight-section,.topic-rating{margin-top:23px}
 .insight-section+.insight-section,.topic-rating{border-top:1px solid var(--line);padding-top:20px}
 .insight-section h3,.topic-rating h3{gap:7px;font-size:14px}
@@ -86,7 +94,7 @@
   .topic-tabs{padding-top:10px}
   .topic-list{padding-top:5px}
   .topic-link strong{font-size:15px}
-  .topic-link span{font-size:13.5px;line-height:1.6;-webkit-line-clamp:3}
+  .topic-link>span{font-size:13.5px;line-height:1.6;-webkit-line-clamp:3}
   .knowledge-goal h1{font-size:16px;line-height:1.5}
   .goal-compass{width:37px;height:37px;border-radius:12px}
   .goal-compass svg{width:20px;height:20px}
