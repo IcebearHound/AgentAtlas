@@ -21,7 +21,7 @@
 .solution-board>.route-progress,.solution-board>.route-warning{background:var(--paper);padding:7px 18px;font-size:12px}
 .solution-board>.blank{flex:1;max-width:520px;align-self:center}
 .solution-board>.blank strong{font-size:14px;color:var(--copy);overflow-wrap:anywhere}
-.solution-board .solution-search{margin:8px 14px 6px;width:auto;max-width:none;min-height:35px;background:var(--paper)}
+.solution-board .solution-search{margin:8px 14px 6px;flex:none;width:auto;max-width:none;min-height:35px;background:var(--paper)}
 .solution-main{flex:1;display:flex;min-height:0;min-width:0}
 .solution-map{flex:1;min-width:0;min-height:0}
 .solution-map .viewport{background-color:var(--canvas);background-image:radial-gradient(circle,var(--dots) .9px,transparent 1px)}

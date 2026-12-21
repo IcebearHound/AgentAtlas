@@ -4,6 +4,7 @@ import { prose, sentences } from './directionText.ts'
 // tool dump, checklist or an example inside a code fence is not a decision.
 export interface Comparison {
   title: string
+  area?: string
   key?: string
   parent?: string
   why?: string
@@ -13,6 +14,7 @@ export interface Comparison {
 }
 
 const columns: [keyof Comparison, RegExp][] = [
+  ['area', /^(?:模块|技术方向|子问题|决策点|问题域|area|component|module|subproblem|decision point)$/i],
   ['parent', /^(?:基于|父(?:节点|级|方案|路线)|上级|源自|改进自|parent|based on|derived from)$/i],
   ['key', /^(?:编号|id|key|序号)$/i],
   ['title', /^(?:(?:技术|候选|探索|实现|解决|备选|尝试的)?(?:路线|路径|方案|做法|方法|策略|思路|方向|选项)|(?:technical )?(?:option|path|route|approach|strategy|solution|alternative|method|candidate))$/i],
@@ -32,6 +34,11 @@ export function comparisons(text: string) {
   for (let i = 0; i + 2 < lines.length; i++) {
     if (!lines[i].includes('|') || !/^\s*\|?\s*:?-{2,}:?\s*\|/.test(lines[i + 1])) continue
     const keys = cells(lines[i]).map(label => columns.find(([, pattern]) => pattern.test(label))?.[0])
+    // “技术方向” can also be the only column naming an approach.
+    if (!keys.includes('title')) {
+      const title = cells(lines[i]).indexOf('技术方向')
+      if (title >= 0) keys[title] = 'title'
+    }
     if (!keys.includes('title') || !(keys.includes('decision') || keys.includes('why') && keys.includes('finding'))) continue
     i += 2
     for (; i < lines.length && lines[i].includes('|'); i++) {
@@ -67,9 +74,13 @@ export function resolution(text: string, decisionCell = false): Resolution | und
 
 // Split only at clause boundaries. Preserve decimals, versions, argument lists
 // and compound names. The reducer keeps each reason on its side of a switch.
+const legend = /^[^\p{L}\p{N}]*(?:已(?:采用|放弃|转向|落地|回退|尝试|选定)|仅(?:提出|作辅助)|未选用|待复验|检查通过|未通过|有补丁|adopted|discarded|proposed|replaced)\s*(?:$|[：:—–-])/iu
 export function publicLines(text: string) {
   const lines = stripCode(text).split('\n').filter(line =>
-    !/^\s*(?:[|>]|[-*]?\s*\[(?:x| )\]|-{2,}\s*\|)/i.test(line) && !/\|.*\|/.test(line))
+    !/^\s*(?:[|>]|[-*]?\s*\[(?:x| )\]|-{2,}\s*\|)/i.test(line) && !/\|.*\|/.test(line) &&
+    // Keep explicit decisions like “- 已采用：事件订阅”. A color-key
+    // entry such as “- 🔴 已放弃：展示失败原因” is only a legend.
+    !(/^\s*(?:(?:[-+*•]|\d+[.)、])\s+)?\**\p{Extended_Pictographic}/u.test(line) && legend.test(prose(line))))
   // A bare bullet label is a candidate only inside a comparative list. A
   // changelog, installation guide or "next steps" list is not an experiment.
   const bullets = lines.map(line => {
@@ -89,6 +100,8 @@ export function publicLines(text: string) {
     if (/^如果你(?:指|说|想要)的是.{1,48}?[，,]\s*(?:推荐|建议)/.test(line)) line = line.slice(line.search(/推荐|建议/))
     if (conditional.test(line) || /^(?:我会先查|你要看的是|你的需求是|你希望|可以参考|你需要|上次我把|建议(?:首次|先|打开|点击|从|你)|[{\[])/.test(line)) return []
     return line.replace(/^(在.{1,38}?基础上)[，,]\s*/,'$1')
+      .replace(/^(基于[^，,]{1,32}?)[，,]\s*(?=进一步|改为|改用|增加|加入|优化为|扩展为)/,'$1')
+      .replace(/^(building on [^,]{1,36},)\s*(?:we |I )/i,'$1')
       .replace(/([，,])\s*(?=(?:但|而|之后|后[来续]|接着|于是|最后|再|然后|改|转|另|最终|所以|因此|然而|实际|结果|发现|实测|已|并|先|最初|起初|我|尝试|是?因为|由于|为[了使]|希望|目的是|以便|理由是|避免|无需|放弃|决定|采用|选用|why|but |so |then |instead |we |i |because |which |to |however ))/gi, '\n')
       .split(/\n|\s+(?=(?:but|because|so (?:I|we)|then (?:I|we)|instead (?:I|we))\s)/i)
       .map(x => x.trim()).filter(Boolean)
@@ -125,6 +138,7 @@ const head: [Attempt['kind'],RegExp][] = [
 function phrase(kind: Attempt['kind'], value: string, extra: Partial<Attempt> = {}): Attempt | undefined {
   const [first, ...rest] = value.trim().split(/[,，]|[：:]\s*(?=(?:便于|动机|实测|可以|只需|能够|避免|因为|为[了使]|希望|无需|达标|失败|为了|未|优点))|(?<!\d)[（(](?=[^）)]*(?:已|因|实测|放弃|采用|未))|\s+(?=to (?:avoid|reduce|keep|prevent|allow|save|speed|improve|limit|reuse|support|cut|isolate|ensure)\b)|(?=(?:因为|为了|以便|来减少|来避免|来解决|来降低|从而|因[^，,]+(?:放弃|被弃)))/i)
   const title = clean(first.replace(/^(?:先|采用|使用|用(?=\s|[A-Za-z「“]))\s*/,'').replace(/(?:，?但)?(?:因此|所以)?(?:已放弃|已排除|已采用)$/,'').replace(/\s+后$/,''))
+  if (!/[\p{L}\p{N}]/u.test(title) || legend.test(title)) return
   if (!title || title.length > 80 || /^(?:这(?:套|个|条|种|一|样|里)|该(?:方案|方法|策略|路线)|它|原方案|当前|上面|如下|此方案|其他|另一种|以下|的|了|一下|同一|一些|几种|多种|两种|一个|没|是否|能否|the following|this (?:one|approach|solution|option)|it$)|验证能否|验证能还原|确认是否/i.test(title)) return
   if (/^(?:什么|哪些|哪条|哪一个|哪种|哪个|还是|此处|点击|这里|方式|原因|why |which |what )/i.test(title)) return
   if (/^(?:测试|检查|验证|查看|读[取文]|打开|运行|执行|重跑|确认|搜索|定位|观察|看一下|查一下|修复一下|重新运行|读取|查找|查看|跑一遍|npm |npx |git |cat |ls |rg |node |python |run |rerun |check |verify |read |inspect |look |test )/i.test(title)) return
@@ -138,7 +152,7 @@ export function attempt(line: string): Attempt | undefined {
   if (explicit) return phrase('try',explicit[1])
   const option = lineBody.match(named)
   if (option) return phrase('offer', option[2], { key: option[1].toUpperCase() })
-  const refinement = lineBody.match(/^(?:在(.{1,40}?)基础上|基于(.{1,32}?)(?=进一步|改为|改用|增加|加入|优化为|扩展为)|building on (.{1,36}?),)\s*[,，]?\s*(?:我(?:们)?|继续|进一步|改用|改为|采用|引入|新增|换成|we |I )*\s*(.+)$/i)
+  const refinement = lineBody.match(/^(?:在(.{1,40}?)基础上|基于(.{1,32}?)(?=进一步|改为|改用|增加|加入|优化为|扩展为)|building on (.{1,36}?),)\s*[,，]?\s*(?:我(?:们)?|继续|进一步|改用|改为|采用|引入|新增|换成|又|再|we |I )*\s*(.+)$/i)
   if (refinement) return phrase('refine', refinement[4], { base: clean(refinement[1] || refinement[2] || refinement[3]).replace(/的$/,'') })
   const channel = line.match(/(?:^|[，,])\s*以([^，,]{2,40})的形式(?:接入|集成|实现|部署|发布|提供)/)
   if (channel) return { kind: 'describe', title: clean(channel[1]) }

@@ -1,5 +1,6 @@
 import { lstat } from 'node:fs/promises'
-import { Library, readPart } from './catalog.ts'
+import { Library, codexHome, readPart } from './catalog.ts'
+import { attachReview } from './routeReview.ts'
 import { WindowReader, type Position } from '../core/segments.ts'
 import { readDirectionPage } from '../core/directionFacts.ts'
 import { PROJECT_LIMIT, PROJECT_WINDOW, versionOf, type Request, type Response, type Segment } from '../core/types.ts'
@@ -8,7 +9,11 @@ import { PROJECT_LIMIT, PROJECT_WINDOW, versionOf, type Request, type Response, 
 export class Observer {
   library: Library
   private cache?: { key: string; reader: WindowReader; version: string }
-  constructor(root?: string, workspace?: string, trace?: string) { this.library = new Library(root, workspace, trace) }
+  private home: string
+  constructor(root = codexHome(), workspace?: string, trace?: string) {
+    this.home = root
+    this.library = new Library(root, workspace, trace)
+  }
 
   async request(input: Request): Promise<Response> {
     switch (input?.method) {
@@ -53,7 +58,10 @@ export class Observer {
     const reusable = this.cache?.key === key && position == null && !budget && version === this.cache.version
     const reader = reusable ? this.cache!.reader : new WindowReader(id)
     const data = await reader.get(latest, read, position, budget)
-    if (position == null && !budget) this.cache = { key, reader, version: stamp }
+    if (position == null && !budget) {
+      await attachReview(this.home, data, read)
+      this.cache = { key, reader, version: stamp }
+    }
     return data
   }
 }

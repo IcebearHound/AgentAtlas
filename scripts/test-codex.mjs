@@ -292,6 +292,11 @@ try {
   await expect(p.locator('.focus-scope')).toHaveText('完整对话')
   console.log('PASS: live direction map, full history across 5,000 records, pivots, search, focused export and cross-window evidence.')
   await action('路线树').click()
+  await expect(action('查看全程路线树')).toHaveAttribute('aria-pressed','true')
+  await expect(p.locator('.branch-option strong')).toContainText(['ttl：30 → 60','快照隔离缓存','降低搜索宽度','批量读取向量 ID'])
+  await expect(p.locator('.route-omitted')).toContainText('2 个任务')
+  await shot('full-tree')
+  await action('单任务').click()
   // The inspected first problem remains selected over an evidence round-trip.
   await expect(p.locator('.solution-root')).toContainText('修复缓存可见性')
   await action('最新任务').click()
@@ -325,6 +330,31 @@ try {
   await p.locator('.solution-root').click()
   await expect(p.locator('.record[open] .original')).toHaveText('修复缓存可见性')
   console.log('PASS: one problem, three alternatives, one refinement, reasons and final choice, including inspected evidence across windows.')
+  // A valid local review complements (rather than replacing) the later tasks.
+  const prefix=trace(thread.id,cwd)
+  const through=Buffer.byteLength(encode(prefix.slice(0,9)))
+  const folder=join(home,'agentatlas','routes')
+  await mkdir(folder)
+  await writeFile(join(folder,thread.id+'.json'),JSON.stringify({
+    format:'agentatlas/routes-1',thread:thread.id,through,title:'缓存方案复盘',
+    nodes:[{id:'key',title:'缓存键设计'},{id:'snapshot',parent:'key',title:'按快照隔离',detail:{
+      state:'tried',why:'避免读到旧值',finding:'同一检查重试通过',decision:'未记录最终决定',
+      evidence:[{offset:through,excerpt:'改用快照隔离缓存'}],
+    }}],
+  }))
+  await action('路线树').click()
+  await action('查看全程路线树').click()
+  await expect(p.locator('.route-overview')).not.toContainText('本地复盘')
+  await action('回到全程').click()
+  await expect(p.locator('.route-totals')).toContainText('本地复盘 1',{timeout:15000})
+  await expect(p.locator('.branch-option strong')).toContainText(['按快照隔离','短轮询','增加断线续传'])
+  await action('按快照隔离 · 已尝试').click()
+  await expect(p.locator('.route-source')).toContainText('引文已匹配')
+  await p.locator('.route-citations button').first().click()
+  await expect(p.locator('.record[open] .original')).toContainText('改用快照隔离缓存')
+  await action('返回全程路线树').click()
+  await expect(action('按快照隔离 · 已尝试')).toHaveAttribute('aria-pressed','true',{timeout:15000})
+  console.log('PASS: exact local review, later automatic routes, historical isolation and return to selected evidence.')
   assert.deepEqual(errors,[])
   assert.deepEqual(network,[])
   console.log('PASS: isolated frame, host themes, project matrix, return, review, knowledge, compressed updates and report fallback.')

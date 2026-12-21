@@ -79,7 +79,7 @@ function reveal(context: vscode.ExtensionContext, trace?: string) {
             break
           }
           case 'save': {
-            if (typeof request.name !== 'string' || !/^AgentAtlas-(?:directions-)?\d{4}-\d{2}-\d{2}\.(md|json)$/.test(request.name) ||
+            if (typeof request.name !== 'string' || !/^AgentAtlas-(?:(?:directions|solutions|routes)-)?\d{4}-\d{2}-\d{2}\.(md|json)$/.test(request.name) ||
                 typeof request.content !== 'string') throw new Error('导出文件名或内容无效。')
             const suffix = request.name.endsWith('md') ? 'md' : 'json'
             const target = await vscode.window.showSaveDialog({

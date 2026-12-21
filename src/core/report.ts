@@ -4,7 +4,7 @@ import { gap, gapLabels, gaps, milestones } from './frontier.ts'
 import { baseline, numberLabel } from './insights.ts'
 import { redact } from './sanitize.ts'
 
-const safe = (s?: string) => redact(s || '').replace(/[\r\n]+/g, ' ').replace(/([\\<>\[\]`*_#!|])/g, '\\$1')
+export const safe = (s?: string) => redact(s || '').replace(/[\r\n]+/g, ' ').replace(/([\\<>\[\]`*_#!|])/g, '\\$1')
 export function report(segment: Segment, atlas: Atlas, marks: Marks, evidence: boolean, cursor: number) {
   const { session, entries, start, end } = segment
   const source = session.source === 'demo' ? '示例会话 · 非实际运行数据' : session.source === 'import' ? '手动导入记录' :

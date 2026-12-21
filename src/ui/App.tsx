@@ -10,6 +10,8 @@ import { useSource } from './useSource.ts'
 import { useDirections } from './useDirections.ts'
 import { Directions, RouteExport, type RouteProps } from './Directions.tsx'
 import { buildSolutions } from '../core/solutions.ts'
+import { buildRouteMap } from '../core/routeMap.ts'
+import type { RoutePosition } from './RouteTree.tsx'
 import { Solutions } from './Solutions.tsx'
 import type { Reference } from '../core/directionFacts.ts'
 import { GitFork, ListTree } from 'lucide-react'
@@ -68,6 +70,8 @@ export function App({ recover }: { recover: boolean }) {
   const [routeId, selectRoute] = useState<string>()
   const [summary, summarize] = useState(false)
   const [method, selectMethod] = useState<string>()
+  const [position, move] = useState<RoutePosition & { session?: string }>({})
+  const [returnTree, rememberTree] = useState(false)
   const [targetEntry, seekEvidence] = useState<string>()
   const [modal, dialog] = useState<DialogType>(null)
   const [project, overview] = useState<string>()
@@ -107,8 +111,15 @@ export function App({ recover }: { recover: boolean }) {
   const identity = session.id + '/' + start + (source.browsing ? ':' + end : '')
   const player = useReplay(entries, identity, !!modal || project != null || !!pin || wide || routes)
   const book = useDirections(source, player.visible, routes && !waiting && project == null, player.replaying)
+  const complete = !source.browsing && !player.replaying
+  const reviewReady = complete && !book.pending && !book.error && !book.skipped
+  const annotation = reviewReady ? source.segment.review : undefined
+  const place = position.session === session.id ? position : {}
+  const all = place.all ?? (!!source.segment.review || !!source.segment.reviewError || (book.map?.goals.length ?? 0) > 1)
+  const routeMap = useMemo(() => !summary && all && book.map ? buildRouteMap(book.map, session.title, annotation) : undefined,
+    [book.map, summary, all, session.title, annotation])
   const task = book.map?.goals.find(g => g.id === routeId) || book.map?.current
-  const solutions = useMemo(() => !summary && task ? buildSolutions(task) : undefined, [task, summary])
+  const solutions = useMemo(() => !summary && !all && task ? buildSolutions(task) : undefined, [task, summary, all])
   const atlas = useMemo(() => buildAtlas(player.visible, session, edits, terms, checks), [player.visible, session, edits, terms, checks])
   const { nodes, concepts, byEntry } = atlas
   const defaultNode = source.fromStart && !player.replaying ? (nodes[1] || nodes[0]).id :
@@ -137,6 +148,7 @@ export function App({ recover }: { recover: boolean }) {
   }
   const changeView = (v: View) => {
     overview(undefined); setView(v); pop(false); compare(undefined)
+    if (v !== 'tree') rememberTree(false)
     searchRoutes(false)
     if (v === 'directions') summarize(false)
     if (v === 'knowledge' && !conceptId) setConcept(concept?.id)
@@ -160,13 +172,16 @@ export function App({ recover }: { recover: boolean }) {
   }
   const reveal = async (ref: Reference) => {
     const present = player.visible.find(e => e.id === ref.id)
-    if (present) { goEvidence(present); return }
+    if (present) { rememberTree(!!routeMap && complete); goEvidence(present); return }
     const offset = Number(ref.id.slice(session.id.length + 1))
     if (!ref.id.startsWith(session.id + ':') || !Number.isSafeInteger(offset) || offset < 0 || offset >= start) {
       notify('未能定位原始事件，请刷新路线树。')
       return
     }
-    if (await source.open(session, { from: offset })) seekEvidence(ref.id)
+    if (await source.open(session, { from: offset })) {
+      rememberTree(!!routeMap && complete)
+      seekEvidence(ref.id)
+    }
   }
   const fullRoute = () => {
     if (source.browsing) void source.open(session)
@@ -190,8 +205,9 @@ export function App({ recover }: { recover: boolean }) {
     if (target) goConcept(target)
     notify(deleted ? '已移除项目术语和相关标注' : '术语已保存到本机')
   }
-  const open = (s: Session, concept?: string) => {
+  const open = (s: Session, concept?: string, full?: boolean) => {
     close(); overview(undefined); changeView('directions'); resetView(); player.jump(null)
+    if (full) move({ session: s.id, all: true })
     void source.open(s).then(ok => { if (ok && concept) locate({ session: s.id, concept }) })
   }
   const resetView = () => {
@@ -238,6 +254,7 @@ export function App({ recover }: { recover: boolean }) {
   useEffect(() => { resetView() }, [identity])
   useEffect(() => {
     setView('directions'); searchRoutes(false); selectRoute(undefined); summarize(false); selectMethod(undefined)
+    rememberTree(false)
   }, [session.id])
   useEffect(() => {
     if (!targetEntry || loading || player.replaying) return
@@ -324,7 +341,7 @@ export function App({ recover }: { recover: boolean }) {
   const title = project != null ? '项目总览' : waiting ? '当前对话' : session.title
   const attached = panel && !waiting && session.id === source.catalog.preferred && project == null
   const routeProps: RouteProps = {
-    book, inspect: reveal, complete: !source.browsing && !player.replaying, reset: fullRoute,
+    book, inspect: reveal, complete, reset: fullRoute,
     following: source.live ? watching : undefined, toggle: toggleWatch, queryOpen: routeSearch,
     closeSearch: () => searchRoutes(false), chosen: routeId, select: id => { selectRoute(id); selectMethod(undefined) },
   }
@@ -365,7 +382,7 @@ export function App({ recover }: { recover: boolean }) {
         </button>}
         <i className="divider" />
         <button className="action" aria-label="导入" title="导入 Codex JSONL 或 JSON 快照" onClick={upload}><Upload /><span>导入</span></button>
-        {project == null && <button className="action" aria-label="导出" title={routes ? summary ? '导出方向摘要' : '导出路线复盘' : '导出报告'} disabled={!hasEvents || routes && (book.pending || !task)} onClick={() => openModal('export')}><Download /><span>导出</span></button>}
+        {project == null && <button className="action" aria-label="导出" title={routes ? summary ? '导出方向摘要' : routeMap ? '导出全程路线树' : '导出路线复盘' : '导出报告'} disabled={!hasEvents || routes && (book.pending || !task && !routeMap?.count)} onClick={() => openModal('export')}><Download /><span>导出</span></button>}
         <button className="icon" title="偏好设置" aria-label="偏好设置" onClick={() => openModal('settings')}><Settings2 /></button>
       </div>
     </header>}
@@ -393,7 +410,11 @@ export function App({ recover }: { recover: boolean }) {
     </div>}
     {source.error && <div className="banner danger" role="alert"><CircleAlert size={15} />{source.error}
       <button className="icon small" aria-label="关闭错误提示" onClick={() => source.setError('')}><X /></button></div>}
-    {project == null && !routes && (segmented || warn) && <div className="banner slice">
+    {project == null && !routes && (returnTree || segmented || warn) && <div className="banner slice">
+      {returnTree && <button className="text-button" disabled={loading} onClick={async () => {
+        if (source.browsing && !await source.open(session)) return
+        player.jump(null); changeView('directions')
+      }}><ArrowLeft size={14}/>返回全程路线树</button>}
       {source.older && <button className="text-button" disabled={loading} onClick={source.older}><ArrowLeft size={13} />更早</button>}
       {segmented && <button className="text-button seek-file" aria-label="定位日志片段" disabled={loading}
         title={`按文件位置跳转 · ${size(start)} – ${size(end)} / ${size(session.size)}`} onClick={() => openModal('seek')}>
@@ -418,7 +439,9 @@ export function App({ recover }: { recover: boolean }) {
             <button className="btn" onClick={returnToThread}>重新匹配</button>
           </div>}
         </Blank> : hasEvents && routes ? summary ? <Directions key={session.id} {...routeProps} /> :
-          <Solutions key={session.id} {...routeProps} tree={solutions} method={method} selectMethod={selectMethod} /> : hasEvents ? <>
+          <Solutions key={session.id} {...routeProps} tree={solutions} method={method} selectMethod={selectMethod}
+            routeMap={routeMap} position={place} move={next => move({ ...next, session: session.id })}
+            reviewError={reviewReady ? source.segment.reviewError : undefined} /> : hasEvents ? <>
           {view === 'tree' && <>
             <Tree key={identity} nodes={nodes} focus={node?.id} select={goNode} relation={link} filter={filter} minimap={settings.mini} compare={pin} wide={wide} expand={expand} />
             {inspecting && node && <Inspector key={node.id} atlas={atlas} node={node} detail={detail} tab={tab} close={hide}
@@ -465,7 +488,7 @@ export function App({ recover }: { recover: boolean }) {
       store={value => { const next = { ...edits }; if (value) next[node.id] = value; else delete next[node.id]; correct(next) }} />}
     {modal === 'revisit' && node && <Revisit node={node} title={session.title} close={close} />}
     {modal === 'compare' && left && right && <Compare a={left} b={right} atlas={atlas} close={close} change={(a,b) => setPair([a.id, b.id])} />}
-    {modal === 'export' && (routes ? <RouteExport book={book} tree={solutions} close={close} toast={notify} /> :
+    {modal === 'export' && (routes ? <RouteExport book={book} tree={solutions} routeMap={routeMap} close={close} toast={notify} /> :
       <Export segment={source.segment} atlas={atlas} marks={marks} cursor={player.index} close={close} toast={notify} />)}
   </main></BranchNotes.Provider>
 }

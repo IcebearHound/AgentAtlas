@@ -95,7 +95,7 @@ export function SegmentPicker({ segment, close, jump }: { segment: Segment; clos
 
 export interface ProjectPosition { tab: 'overview' | 'family' | 'matrix'; page: number }
 export function Project({ sessions, marks, terms, checks, open, close, refresh, position, move }: {
-  sessions: Session[]; marks: Marks; terms: ProjectTerm[]; checks: CheckLinks; open: (s: Session, concept?: string) => void
+  sessions: Session[]; marks: Marks; terms: ProjectTerm[]; checks: CheckLinks; open: (s: Session, concept?: string, full?: boolean) => void
   close: () => void; refresh: () => Promise<unknown>; position: ProjectPosition; move: (p: ProjectPosition) => void
 }) {
   const [segments, setSegments] = useState<(Segment | null)[]>([])
@@ -172,12 +172,12 @@ export function Project({ sessions, marks, terms, checks, open, close, refresh, 
           <div className="project-rows">{rows.map((a, i) => {
             const s = current[i]
             if (selected && !a?.concepts.some(c => c.id === selected)) return null
-            return <button className="project-row" key={s.id} onClick={() => open(s)}>
+            return <button className="project-row" key={s.id} onClick={() => open(s, undefined, true)}>
               <div className="grow"><strong>{s.title}</strong>
                 <small>{shortDate(s.updated)} · {a ? `${a.nodes.length} 节点 · ${a.concepts.length} 概念` : segments[i] ? '本段没有可展示的事件' : '暂时无法读取'}
                   {segments[i]?.start ? ' · 分段' : ''}{s.parentThread ? s.parentKind === 'fork' ? ' · 派生对话' : ' · 子会话' : ''}</small></div>
               <div className="spark" title="最近 38 个节点：蓝色已记录、绿色通过、红色失败、黄色提议">{a?.nodes.slice(-38).map(n => <i key={n.id} className={STATUS[n.status].tone} title={n.title} />)}</div>
-              <ArrowUpRight size={16} /></button>
+              <span className="open-routes">查看路线树<ArrowUpRight size={15} /></span></button>
           })}</div>}
       {pages > 1 && <div className="page-control"><button className="icon" aria-label="上一页" disabled={!page} onClick={() => setPage(page - 1)}><ChevronLeft /></button>
         {page + 1} / {pages}<button className="icon" aria-label="下一页" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}><ChevronRight /></button></div>}

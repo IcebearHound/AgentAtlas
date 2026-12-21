@@ -11,6 +11,7 @@ export type State = Resolution | 'confirmed' | 'tried' | 'failed' | 'passed' | '
 export interface Solution {
   id: string
   key?: string
+  area?: string
   title: string
   parent?: string
   origin: Proof
@@ -122,7 +123,10 @@ function compare(routes: Solution[], s: Statement, rows: Comparison[]) {
     const parts = row.title.match(/^(?:(?:方案|路线|选项|option|approach)\s*)?([A-Z]\d*|\d+|[一二三四五六七八九十])\s*[:：、.·–—-]\s*(.+)$/i)
     const key = row.key || parts?.[1]
     const title = parts?.[2] || row.title
-    const node = lookup(routes, title) || create(routes, title, proof(s, row.title), 'planned', key)
+    const area = row.area && brief(row.area, 90)
+    const inArea = area ? routes.filter(r => r.area === area) : routes
+    const node = lookup(inArea, title) || create(routes, title, proof(s, row.title), 'planned', key)
+    if (area) node.area = area
     if (key) node.key = key
     if (row.why) node.why = proof(s, row.why)
     if (row.finding) found(node, proof(s, row.finding))
@@ -133,7 +137,10 @@ function compare(routes: Solution[], s: Statement, rows: Comparison[]) {
     }
     return node
   })
-  for (const [i, row] of rows.entries()) if (row.parent) attach(routes, group[i], lookup(routes, row.parent))
+  for (const [i, row] of rows.entries()) if (row.parent) {
+    const inArea = row.area ? routes.filter(r => r.area === group[i].area) : routes
+    attach(routes, group[i], lookup(inArea, row.parent))
+  }
   const taken = group.filter(isAdopted)
   return taken.length === 1 ? taken[0] : group.length === 1 ? group[0] : undefined
 }
@@ -224,7 +231,7 @@ export function buildSolutions(task: Direction): SolutionTree {
 
   function choose(node: Solution, line: string, s: Statement, user = false) {
     if (!user && /最终|最后|finally|ultimately|settled on/i.test(line)) {
-      for (const other of routes) if (other !== node && isAdopted(other) && other.parent === node.parent && !line.includes(other.title)) {
+      for (const other of routes) if (other !== node && isAdopted(other) && other.area === node.area && other.parent === node.parent && !line.includes(other.title)) {
         resolve(other, 'replaced', proof(s, '后续决定：' + line, 'inferred'))
       }
     }
@@ -246,7 +253,10 @@ export function buildSolutions(task: Direction): SolutionTree {
       comparing = false
       if (node.state === 'planned') node.state = 'tried'
     }
-    if (a.kind === 'refine') attach(routes, node, parent)
+    if (a.kind === 'refine') {
+      attach(routes, node, parent)
+      node.area ??= parent?.area
+    }
     if (a.key) { node.key = a.key; comparing = true }
     if (a.alternative && a.kind === 'choose' && !plan) {
       const alternative = clean(a.alternative.split(/[，,]/)[0])

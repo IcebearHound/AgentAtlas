@@ -8,6 +8,7 @@ import type { Reference } from '../core/directionFacts.ts'
 import { concise, prose } from '../core/directionText.ts'
 import { brief } from '../core/types.ts'
 import { solutionReport, type SolutionTree } from '../core/solutions.ts'
+import { routeReport, type RouteMap } from '../core/routeMap.ts'
 import type { Overview } from './useDirections.ts'
 import { copy, save } from './bridge.ts'
 import { Blank, Dialog } from './shared.tsx'
@@ -246,16 +247,16 @@ export function Directions({ book, inspect, complete, reset, following, toggle, 
   </section>
 }
 
-export function RouteExport({ book, tree, close, toast }: { book: Overview; tree?: SolutionTree; close: () => void; toast: (s: string) => void }) {
+export function RouteExport({ book, tree, routeMap, close, toast }: { book: Overview; tree?: SolutionTree; routeMap?: RouteMap; close: () => void; toast: (s: string) => void }) {
   const [error, fail] = useState('')
-  const title = tree ? '路线复盘' : '方向摘要'
-  const text = tree ? solutionReport(tree, book.scope) : book.map ? handover(book.map, book.scope) : ''
+  const title = routeMap ? '全程路线树' : tree ? '路线复盘' : '方向摘要'
+  const text = routeMap ? routeReport(routeMap, book.scope) : tree ? solutionReport(tree, book.scope) : book.map ? handover(book.map, book.scope) : ''
   const copyReport = async () => {
     try { await copy(text); toast('已复制' + title); close() } catch { fail('剪贴板不可用，请选中下方文字后复制。') }
   }
   const download = async () => {
     try {
-      if (await save((tree ? 'AgentAtlas-solutions-' : 'AgentAtlas-directions-') + new Date().toISOString().slice(0,10) + '.md', text)) {
+      if (await save((routeMap ? 'AgentAtlas-routes-' : tree ? 'AgentAtlas-solutions-' : 'AgentAtlas-directions-') + new Date().toISOString().slice(0,10) + '.md', text)) {
         toast('已生成' + title); close()
       } else fail('未完成下载，可以复制下方摘要。')
     } catch { fail('未完成下载，可以复制下方摘要。') }
@@ -264,7 +265,7 @@ export function RouteExport({ book, tree, close, toast }: { book: Overview; tree
     <button className="btn" onClick={download}><Download />保存 Markdown</button>
     <button className="btn primary" onClick={copyReport}><Copy />复制摘要</button>
   </>}>
-    <p className="muted-copy">{error || book.scope + (tree ? ' · 仅导出所选任务的技术路线及依据。' : ' · 包含目标、取舍与结果，分享前请核对项目内容。')}</p>
+    <p className="muted-copy">{error || book.scope + (routeMap ? ' · 包含所有分支、取舍与证据摘录，分享前请核对内容。' : tree ? ' · 仅导出所选任务的技术路线及依据。' : ' · 包含目标、取舍与结果，分享前请核对项目内容。')}</p>
     <textarea aria-label={title} className="prompt-editor" readOnly value={text} onFocus={e => e.target.select()} />
   </Dialog>
 }

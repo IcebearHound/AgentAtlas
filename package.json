@@ -1,10 +1,10 @@
 {
   "name": "agentatlas",
   "displayName": "AgentAtlas",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "private": true,
   "repository": { "type": "git", "url": "https://github.com/IcebearHound/AgentAtlas.git" },
-  "description": "按任务画出 Codex 尝试过的技术路线、改进分支、淘汰依据和最终方案，回看执行证据与知识边界。",
+  "description": "查看 Codex 全程路线树或聚焦单个任务，追溯技术方案、改进分支、淘汰依据与最终选择。",
   "license": "UNLICENSED",
   "type": "module",
   "engines": { "node": ">=22.16.0", "vscode": "^1.106.0" },

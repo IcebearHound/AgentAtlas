@@ -1,6 +1,6 @@
 import { readFile, readdir } from 'node:fs/promises'
 
-const runtime = ['react', 'react-dom', 'scheduler', 'd3-hierarchy', 'lucide-react', '@fontsource-variable/inter', '@fontsource/ibm-plex-mono']
+const runtime = ['react', 'react-dom', 'scheduler', 'd3-hierarchy', 'lucide-react', '@fontsource-variable/inter', '@fontsource/ibm-plex-mono', 'zod']
 export async function notices(packages = runtime) {
   const parts = ['Third-party software and fonts distributed with AgentAtlas']
   for (const name of packages) {

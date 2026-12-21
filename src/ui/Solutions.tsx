@@ -10,9 +10,15 @@ import { curve, layout, solutionColor, type Vertex } from './solutionLayout.ts'
 import type { RouteProps } from './Directions.tsx'
 import { copy } from './bridge.ts'
 import { Blank } from './shared.tsx'
+import type { RouteMap } from '../core/routeMap.ts'
+import { RouteTree, type RoutePosition } from './RouteTree.tsx'
 
 interface Props extends RouteProps {
   tree?: SolutionTree
+  routeMap?: RouteMap
+  position: RoutePosition
+  move: (next: RoutePosition) => void
+  reviewError?: string
   method?: string
   selectMethod: (id?: string) => void
 }
@@ -214,14 +220,25 @@ function ActiveTree({ tree, method, selectMethod, inspect, term }: {
   </>
 }
 
-export function Solutions({ tree, method, selectMethod, book, inspect, select, complete, reset, following, toggle, queryOpen, closeSearch }: Props) {
+export function Solutions({ tree, routeMap, position, move, reviewError, method, selectMethod, book, inspect, select, complete, reset, following, toggle, queryOpen, closeSearch }: Props) {
   const { map, error, pending, skipped, progress, retry, scope } = book
   const [query, search] = useState('')
   const term = queryOpen ? query.trim().toLowerCase() : ''
   const tasks = map?.goals || []
   const index = tree ? tasks.indexOf(tree.task) : -1
-  return <section className="solution-board" aria-label="任务技术路线树">
-    <div className="solution-toolbar">
+  const switchMode = (all: boolean, taskId?: string, methodId?: string) => {
+    move({ ...position, all })
+    if (taskId) { select(taskId === map?.current?.id ? undefined : taskId); selectMethod(methodId) }
+    closeSearch(); search('')
+  }
+  return <section className="solution-board" aria-label={routeMap ? '全程技术路线树' : '任务技术路线树'}>
+    <div className={'solution-toolbar' + (routeMap ? ' whole' : '')}>
+      <div className="route-mode" role="group" aria-label="查看范围">
+        <button aria-label="查看全程路线树" aria-pressed={!!routeMap} onClick={() => switchMode(true)}>
+          <GitFork size={15}/><span>全程<span>路线树</span></span>
+        </button>
+        <button aria-label="单任务" aria-pressed={!routeMap} onClick={() => switchMode(false)}>单任务</button>
+      </div>
       {tree && <label className="task-menu" title={'切换任务：' + tree.task.title}>
         <ListFilter size={16}/><span>任务 {index + 1} / {tasks.length}</span><ChevronDown size={14}/>
         <select aria-label="切换任务" value={tree.task.id} onChange={e => {
@@ -238,14 +255,17 @@ export function Solutions({ tree, method, selectMethod, book, inspect, select, c
           <i className={following ? 'follow' : ''}/>{following ? '跟随最新' : '已暂停'}</button>}
     </div>
     {queryOpen && <label className="search-box solution-search"><Search size={16}/>
-      <input autoFocus aria-label="搜索技术路线" placeholder="搜索当前任务中的方案、发现与取舍" value={query}
+      <input autoFocus aria-label="搜索技术路线" placeholder={routeMap ? '搜索整棵树的方案、取舍和证据' : '搜索当前任务中的方案、发现与取舍'} value={query}
         onChange={e => search(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') closeSearch() }}/>
       <button className="icon small" aria-label="关闭路线搜索" onClick={closeSearch}><X/></button>
     </label>}
     {error && <div className="route-warning"><CircleAlert size={15}/>早期路线未载入：{error}<button className="text-button" onClick={retry}>重试</button></div>}
     {pending && <div className="route-progress"><progress max={100} value={progress} />正在还原早期技术路线 · {progress}%</div>}
     {!!skipped && <div className="route-warning"><CircleAlert size={15}/>{skipped} 条无效或超长记录未纳入。</div>}
-    {tree?.routes.length ? <ActiveTree key={tree.task.id} tree={tree} method={method} selectMethod={selectMethod} inspect={inspect} term={term}/> :
+    {routeMap && reviewError && <div className="route-warning"><CircleAlert size={15}/>{reviewError}</div>}
+    {routeMap ? (!pending && <RouteTree map={routeMap} position={position} move={move} term={term} inspect={inspect}
+      single={(id, methodId) => switchMode(false, id, methodId)} />) :
+      tree?.routes.length ? <ActiveTree key={tree.task.id} tree={tree} method={method} selectMethod={selectMethod} inspect={inspect} term={term}/> :
       !pending && <Blank icon={GitFork} title={tree ? '还没有可识别的技术路线' : '暂无任务记录'}
         hint={tree ? '只找到了任务或操作记录。Agent 给出具体做法或可辨认的代码改动后，这里会长出分支。' : '等待公开的任务与方案说明。'}>
         {tree && <><strong>{tree.task.title}</strong><AskForEvidence/></>}

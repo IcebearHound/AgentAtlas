@@ -1,4 +1,5 @@
 import type { DirectionPage } from './directionFacts.ts'
+import type { RouteReview } from './routeMap.ts'
 
 /** Allowed, displayable facts. Raw protocol objects never cross the adapter boundary. */
 export type Action = 'task' | 'note' | 'plan' | 'read' | 'edit' | 'check' | 'run' | 'revert' | 'search' | 'tool' | 'summary' | 'end'
@@ -62,6 +63,8 @@ export interface Segment {
   start: number
   end: number
   entries: Entry[]
+  review?: RouteReview
+  reviewError?: string
   warnings: { invalid: number; oversized: number; partial: boolean }
 }
 export interface Catalog {

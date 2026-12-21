@@ -193,6 +193,22 @@ test('ordinary bullet comparisons, labeled rationales and late rejection refer t
   assert.equal(late.adopted[0].title,'流式通知')
 })
 
+test('legends describe the drawing, never solutions or subsequent rejections',()=>{
+  const result = parse(message(1,'先试短轮询，响应太慢，已放弃。最终采用服务端推送。'),
+    message(2,'图例：\n- 🔴 **已放弃**：展示具体失败原因。\n- 🟠 **已转向**：表示有替代方案。\n- 🟢 **已采用**：高亮最终采用的方案。\n- ⚪ **仅提出**：未实际尝试。'))
+  assert.deepEqual(result.routes.map(n => [n.title, n.state]), [['短轮询','discarded'],['服务端推送','adopted']])
+  assert.equal(result.adopted[0].decision?.source.id, 'test:100')
+  const explicit = parse(message(1,'- **已采用**：事件订阅，因为无需重复查询。'))
+  assert.equal(explicit.adopted[0].title,'事件订阅')
+})
+
+test('punctuation in explicit refinements does not turn a child into a replacement',()=>{
+  const result = parse(message(1,'先试流式读取。基于流式读取，改用滑动窗口。在此基础上，又增加跨块缓冲。'))
+  assert.deepEqual(result.routes.map(n => n.title), ['流式读取','滑动窗口','增加跨块缓冲'])
+  assert.equal(result.routes[1].parent, result.routes[0].id)
+  assert.equal(result.routes[2].parent, result.routes[1].id)
+})
+
 test('a literal algorithm change can surface without exposing argument values or claiming a patch was applied',()=>{
   const one = (diff:string)=>parse(item(1,'FileChange',{changes:{'lib.ts':{type:'update',unified_diff:diff}},status:'completed'}))
   const data=one('@@\n-return parseAll(events)\n+return parseStream(events)')
