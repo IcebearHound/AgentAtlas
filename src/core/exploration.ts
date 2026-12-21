@@ -1,10 +1,11 @@
 import type { DirectionMap } from './directions.ts'
 import type { Reference } from './directionFacts.ts'
-import { concise, futureCue, sentences } from './directionText.ts'
+import { futureCue, sentences } from './directionText.ts'
 import { conditional, proposed } from './solutionText.ts'
 import type { RouteNode } from './routeMap.ts'
 import type { Progress } from './progress.ts'
 import { suiteCheck, supportingOnly } from './solutionEvidence.ts'
+import { actionOnly, relatedOutcome, type Reading } from './topicReadings.ts'
 import { brief } from './types.ts'
 
 export interface Stage {
@@ -15,7 +16,7 @@ export interface Stage {
   time?: number
   problem: string
   result?: { label: string; text: string; source?: Reference }
-  followUp?: { text:string; source:Reference }
+  followUp?: { text:string; source:Reference; label?:string }
   progress?: Progress
 }
 type Candidate = { node: RouteNode; root:RouteNode; event: Reference; order:number; priority:number }
@@ -26,17 +27,21 @@ function summarize(c: Candidate, progress?: Progress): Stage {
   const { node, root:{title:topic}, event, order } = c
   const d = node.detail!
   const context = d.why?.replace(/^推断：/,'')
+    .replace(/^(?:我们?)?(?:又|还|也)?(?:发现|复现|找到|定位)了?一[个种处项](?:问题|漏读|异常|错误|故障|瓶颈)[：:]\s*/,'')
   const problem = context && !supportingOnly(context) && context !== node.title ?
-    concise(context,60) : topic
+    brief(context,96) : topic
   const stage: Stage = { id:node.id, method:node.title, topic, problem, order, time:event.time }
   const point = (label:string, text:string, source?:Reference) => {
     stage.result = { label, text:brief(text,96), source:source || d.evidence.find(e => e.text.includes(text))?.source }
   }
-  const observation = d.finding && !supportingOnly(d.finding) && d.finding !== node.title
+  // Restating "now <method>" is not an observed improvement. Keep that
+  // statement in the cited detail, and leave room for the actual outcome.
+  const echo = (text:string) => text.replace(/^(?:现在|目前|现已|已(?:经)?|本次)\s*/,'').replace(/[。.]+$/,'')===node.title
+  const observation = d.finding && !supportingOnly(d.finding) && !echo(d.finding)
   if (observation) point(d.findingLabel || '效果',d.finding!,d.findingSource)
-  else if (d.decision && !supportingOnly(d.decision) && d.decision !== node.title &&
+  else if (d.decision && !supportingOnly(d.decision) && !echo(d.decision) &&
       !/^(?:采用|放弃|转向|选定|已采用|未选用|仅提出|已放弃|已尝试|通过|采用了?|最终采用|最终选择|选择了)[。！]?$/.test(d.decision))
-    point('取舍',d.decision)
+    point(d.state==='confirmed' && actionOnly(d.decision)!==d.decision ? '目的' : '取舍',d.decision)
 
   // A release/check unrelated to the selected branch never becomes its
   // effect. Only an unambiguously linked measurement can replace a finding.
@@ -53,7 +58,7 @@ function summarize(c: Candidate, progress?: Progress): Stage {
     const linked = p && (direct || (measured || r.check?.id === p.source.id) &&
       d.evidence.some(e => e.source.id === p.source.id))
     const stale = r.edit && /改后待验证|回退待验证/.test(r.state)
-    if (stale && stage.result && !['预期','取舍','作用'].includes(stage.result.label) &&
+    if (stale && stage.result && !['预期','取舍','作用','目的','已实现'].includes(stage.result.label) &&
         (r.edit?.order ?? Infinity) >= (stage.result.source?.order ?? -1)) {
       // Do not erase a known observation just because a new patch arrived.
       // Keep it dated, and keep stale check counts out of the foreground.
@@ -95,8 +100,10 @@ function topicCheck(c:Candidate, candidates:Candidate[], map:DirectionMap) {
 /** Rank technical landmarks, not the order of displayed siblings or the
  * time of the most recent shell invocation. A comparison table occupies
  * one step before using additional peers to fill a short history. */
-export function exploration(map: DirectionMap, roots: RouteNode[], progress?: Progress, limit = 3) {
+export function exploration(map: DirectionMap, roots: RouteNode[], progress?: Progress, limit = 3, readings:Reading[]=[]) {
   const sourceOrder = new Map<string,number>()
+  const highlighted = new Map(readings.filter(r=>r.approach && (r.boundary?.label==='用户反馈' ||
+    r.result?.label==='回放结果' || r.result?.label==='结果记录')).map(r=>[r.approach!.method,r]))
   for (const goal of map.goals) for (const f of [goal.request,...goal.facts]) if (f && f.order != null) sourceOrder.set(f.id,f.order)
   const candidates:Candidate[] = []
   function visit(node:RouteNode, root:RouteNode) {
@@ -105,7 +112,8 @@ export function exploration(map: DirectionMap, roots: RouteNode[], progress?: Pr
       const event = node.event || d.evidence.map(e=>e.source).sort((a,b) =>
         (sourceOrder.get(b.id) ?? -1) - (sourceOrder.get(a.id) ?? -1) || (b.time || 0) - (a.time || 0))[0]
       if (event) candidates.push({node,root,event,order:sourceOrder.get(event.id) ?? event.order ?? -1,
-        priority: (rank[d.state as keyof typeof rank] ?? 1) + (d.finding && d.findingLabel !== '预期' ? 1 : 0) })
+        priority: (rank[d.state as keyof typeof rank] ?? 1) + (d.finding && d.findingLabel !== '预期' ? 1 : 0) +
+          (highlighted.has(node.id) && d.state==='confirmed' ? 1.5 : 0) })
     }
     for (const child of node.children) visit(child,root)
   }
@@ -133,6 +141,14 @@ export function exploration(map: DirectionMap, roots: RouteNode[], progress?: Pr
     if (!steps.slice(i+1).some(s=>s.root===step.root) && !measurement.test(stage.result?.text || '')) {
       const observation = topicCheck(step,candidates,map)
       if (observation && observation.source.id !== stage.result?.source?.id) stage.followUp = observation
+      if (!stage.followUp) {
+        const form = highlighted.get(step.node.id)
+        const related = relatedOutcome(form,step.node.id,step.node.detail?.evidence[0]?.source,stage.result?.text)
+        if (related) {
+          if (stage.result?.label==='目的') stage.result=related
+          else stage.followUp=related
+        }
+      }
     }
     return stage
   })

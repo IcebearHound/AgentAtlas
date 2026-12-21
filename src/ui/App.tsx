@@ -37,7 +37,20 @@ import { conversation, conversationReport } from '../core/conversation.ts'
 import { Terms } from './Terms.tsx'
 import { Compare, Export, FilterMenu, FindDialog, Preferences, RelationDialog, Revisit, type Settings } from './Dialogs.tsx'
 
+declare const ATLAS_VERSION: string
 const defaultSettings: Settings = { theme: panel ? 'system' : 'light', mini: true }
+function BuildNotice() {
+  const [installed,set] = useState(document.documentElement.dataset.installed)
+  useEffect(()=>{
+    const update = ()=>set(document.documentElement.dataset.installed)
+    window.addEventListener('atlas:build',update)
+    update()
+    return ()=>window.removeEventListener('atlas:build',update)
+  },[])
+  return installed && installed!==ATLAS_VERSION ? <div className="build-notice" role="status">
+    <CircleAlert size={15}/><span>本页 {ATLAS_VERSION}，本机已安装 {installed}。请关闭此标签页，在 Codex 设置中重启 agentatlas MCP，再打开 AgentAtlas。</span>
+  </div> : null
+}
 const topicModel = new TopicEncoder(topicWeights)
 const views = [
   { key: 'directions', title: '路线树', icon: GitFork },
@@ -154,7 +167,7 @@ export function App({ recover }: { recover: boolean }) {
   const grouping = place.raw || demo ? undefined : topicModel
   const routeMap = useMemo(() => routes && !summary && all && book.map ? buildRouteMap(book.map, session.title, annotation,grouping) : undefined,
     [book.map, routes, summary, all, session.title, annotation,grouping])
-  const knowledge = useMemo(() => goalKnowledge && book.map && knowledgeMap(book.map, annotation) || undefined, [goalKnowledge,book.map,annotation])
+  const knowledge = useMemo(() => goalKnowledge && book.map && knowledgeMap(book.map, annotation,grouping) || undefined, [goalKnowledge,book.map,annotation,grouping])
   // Base ownership on the unfiltered topic. A search result or a shared
   // facet in another thread must not move a personal rating between files.
   const topicSides = useMemo(() => {
@@ -486,6 +499,7 @@ export function App({ recover }: { recover: boolean }) {
         <button className="thread-match back" title="回到本对话" aria-label="回到本对话" disabled={loading} onClick={returnToThread}>
           <LocateFixed size={14} /><span>回到本对话</span>
         </button>)}
+      {panel && <span className="panel-build" title="当前面板版本">v{ATLAS_VERSION}</span>}
       {demo && project == null && <span className="sample-badge">示例</span>}
       <div className="top-actions">
         {project == null && !waiting && <button className={`connection ${watching || (demo && source.catalog.connected) ? 'connected' : ''}`}
@@ -500,6 +514,7 @@ export function App({ recover }: { recover: boolean }) {
         <button className="icon" title="偏好设置" aria-label="偏好设置" onClick={() => openModal('settings')}><Settings2 /></button>
       </div>
     </header>}
+    {panel && <BuildNotice/>}
     {project == null && !wide && !waiting && <div className="viewbar">
       <nav aria-label="视图" className="view-tabs">
         {views.map(({ key, icon: Icon, title }) => <button key={key} className={view === key ? 'current' : ''} aria-label={title} aria-current={view === key ? 'page' : undefined} onClick={() => {

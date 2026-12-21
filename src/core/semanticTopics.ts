@@ -8,13 +8,14 @@ import { similarity, type TopicEncoder } from './topicEncoder.ts'
 
 // UI verbs, project-wide requests and measurements are poor topic keys. Keep
 // the object ("搜索") separate from the requested improvement ("快一点").
-const action = /^(?:(?:继续|再|请|帮我|给我|麻烦|现在|需要|我要|让|确保|这里|这个|上次的|很多空的|每个|把|将|查看|新建|新增|添加|增加|完善|修复|支持|开发|重构|设计|解决|降低|缩短|减少|提升|改进|提高|优化|调整|整合|实现|改造|清理|展示|接入|处理|改成|改为|显示|改下|可视化|改进一下|一下|一个|一款|页面上|界面上|方面的|多层|技术|默认|批量|修好|改善|让人|在|针对|关于|为|给|加速|改良|允许|提速)|(?:can you|please|also|improve|reduce|fix|repair|improve|optimize|update|support|add|implement|the|a|an|faster|speed up|make|change|enable|adjust|increase|lower|refactor|show)\s+)+/i
+const action = /^(?:(?:继续|再|请|帮我|给我|麻烦|现在|需要|我要|让|确保|这里|这个|上次的|每个|把|将|查看|新建|新增|添加|增加|完善|修复|支持|开发|重构|设计|解决|降低|缩短|减少|提升|改进|提高|优化|调整|整合|实现|改造|清理|展示|接入|处理|改成|改为|显示|改下|可视化|改进一下|一下|一个|一款|页面上|界面上|方面的|多层|技术|默认|批量|修好|改善|让人|在|针对|关于|为|给|加速|改良|允许|提速)|(?:can you|please|also|improve|reduce|fix|repair|improve|optimize|update|support|add|implement|the|a|an|faster|speed up|make|change|enable|adjust|increase|lower|refactor|show)\s+)+/i
 const problem = /(?:有(?:个|些|很大|点)?问题|异常|失败|报错|错误|太慢|很慢|不够快|不工作|不生效|有点慢|有问题|不行|出错|重叠|卡顿|问题|更快|快一点|快一些|优化|改造|一下|功能|性能|方案|细节|样式|体验|配置|改进|的囊括|faster|issues?|errors?|bugs?|broken|failures?|failed|failing|problems?)$/i
 const metric = /(?:耗时|延时|时延|响应时间|响应速度|查询时间|速度|延迟|latency|speed|response time|time taken|duration|performance)$/i
 const qualifier = /(?:树|画布|面板|模块|页面|列表|记录|管理|策略|系统|服务|缓存|接口|组件|流程|界面|入口|展示|按钮|文件|历史|功能|功能卡片|方法|方案|模式|布局|消息|图片|用户|版本|菜单|动画|面板|列表页|页面|工具栏|侧边栏|\b(?:tree|chart|page|menu|panel|list|history|settings|cache|service|system|api|component|button|layout|app|mode|view|manager|screen|component|module))$/i
 const weak = /^(?:目录|实现|布局|插件|界面|页面|检查|验证|切换|功能|测试|优化|配置|显示|改进|问题|技术|目标|项目|默认|系统|工具|性能|状态|结果|方案|分组|合并|内容|设计|平台|使用|更新|入口|版本|首屏|面板|默认入口|工作区|任务|上一步|按钮|模型|执行|展示|整理|默认画布|agent|api|ui|app|system|bug|fix|speed|test|update|change|code|feature|frontend|backend)$/i
 const specific = (s: string) => [...s].length >= 2 && !weak.test(s) && /[\p{L}]/u.test(s)
 const strip = (s: string) => s.replace(/[「」“”"'《》【】]/g,'').replace(/\s+/g,' ').trim()
+  .replace(/^(?:现在|目前)?(?:还是|仍然|依然|仍|还有)?有?(?:很多|大量|一堆|好多|不少|几个|一些)(?:空白?|重复|失效|错误|损坏|缺失|多余|无效)的(?=.{2})/,'')
 function subjectOf(text: string) {
   const original = strip(text).split(/[，,。；;：:!?？]/)[0]
     .replace(/^(?:支持)?对(.+?)的(?:囊括|支持|接入|集成|处理|合并|解析|识别|管理)$/,'$1')
@@ -24,6 +25,10 @@ function subjectOf(text: string) {
   const compound = part.match(/^(.{1,12}?(?:树|菜单|面板|侧边栏|工作区|页面|边界|窗口|编辑器|管理器|服务端))(?=的|内容|面板|默认|上|里|中|布局|有|新增|支持|显示|优化|分类|交互|主题|高亮|里|分组|标题)/)?.[1]
   return (compound || part || original).replace(/的$/, '').trim()
 }
+
+/** Use the same named subject for a follow-up complaint and its heading.
+ * This is a lexical alias, not permission to transfer a method's result. */
+export const topicSubject = (s:string) => subjectOf(s).replace(problem,'').trim()
 
 interface Topic {
   label: string
@@ -78,8 +83,31 @@ function affinity(a:Topic, b:Topic, model:TopicEncoder) {
 interface Aim { title:string; request?:Statement }
 const areaName = (s:string) => s.replace(/^(?:已(?:经)?验证|复测|验证了|现已支持|已实现|已完成)/,'')
 const goalClause = (text:string) => text.replace(/^修复(?:很多|大量|一些)?[“”「」"'](.+?)[“”「」"']的?问题$/,'$1')
+  .replace(/^(?:我(?:真正)?要的是|我的意思是|我指的是|我说的是|我要|我想要|我希望|请你)/,'')
 const goalSubject = (s:string) => subjectOf(goalClause(s))
   .replace(/(?:未记录|未填写|未提供|缺失)(?=、|$)/g,'').replace(/、\s*无(.+?)记录$/,'与$1')
+
+// Compact headings often omit determiners ("合并这些记录" → "合并记录")
+// or use a different verb. Match a *unique* explicit phrase, not a fuzzy
+// similarity between full replies, which may discuss several other goals.
+function recapAim(area:string, goals:Direction[]):Aim | undefined {
+  const key = (s:string) => strip(s).toLowerCase().replace(/\s+|[这那][些类批]|[几数两三四五六\d]+个(?:阶段|步骤|版本|模块)的/g,'')
+    .replace(/^(?:ai|智能|自动)(?=合并|去重|分组|归并|提取|整理|修复)/,'')
+  const heading = key(area)
+  const object = heading.replace(/^(?:补齐|补全|提取|恢复|还原|改进|去除|修复|增加|新增|显示|高亮|纳入|优化|最近|最新)/,'')
+  if (object.length < 4 || !specific(object)) return
+  const matches = goals.flatMap(g => {
+    if (!g.request) return []
+    const lines = sentences(g.request.text).slice(0,12)
+    const targets = lines.map(l => goalSubject(l))
+    const named = targets.find(t=>t.length <= 18 && key(t).endsWith(object))
+    if (!named && !lines.some(l=>key(l).includes(heading))) return []
+    const primary = subjectOf(g.title)
+    const title = specific(primary) && heading.endsWith(key(primary)) ? primary : named || primary
+    return specific(title) && title.length <= 20 ? [{title,request:g.request}] : []
+  })
+  return matches.length === 1 ? matches[0] : undefined
+}
 
 // A prompt may request two unrelated fixes. Likewise a recap may describe
 // several earlier tasks. Match only the heading/goal; the action, verdict and
@@ -91,7 +119,10 @@ export function attributeTopics(tree:SolutionTree, earlier:Direction[], model:To
   if (!request) return assignments
   const clauses = sentences(request.text).slice(0,12)
   const primary = subjectOf(task.title)
-  const aims = clauses.map(text => ({text, title:goalSubject(text)}))
+  const aims = clauses.map(text => {
+    const reference = specific(primary) && text.includes(primary) && /(?:这些|那些|这批|这几[个条种]|这[类种])/.test(text)
+    return {text,title:reference ? primary : goalSubject(text)}
+  })
     .filter(a => specific(a.title) && a.title.length <= 20 && !/^(?:不要|而且|参考|还有|例如|我|所有内容|让人|比如)/.test(a.title))
   const split = new Set(aims.map(a=>a.title)).size > 1 && !/(?:不要只是|不是要|我要的是|而是|instead of|rather than)/i.test(request.text)
   const areas = new Map<string,Set<string>>()
@@ -102,13 +133,36 @@ export function attributeTopics(tree:SolutionTree, earlier:Direction[], model:To
   }
   const prior = earlier.slice(-12).reverse()
   const setContext = (node:typeof routes[number], source:Statement, text:string) => {
+    // A heading that names a different part of a compound request is a
+    // stronger cue than an adjacent sentence inferred to be its cause.
+    if (split && node.why?.basis === 'inferred' && node.area && text.includes(node.area) &&
+        !node.why.text.includes(node.area) && /^再/.test(node.origin.text)) {
+      node.why = undefined
+      node.context = undefined
+    }
+    if (source!==request && node.area && !node.why && node.context?.label==='问题' &&
+        !node.context.proof.text.includes(node.area) && !node.context.proof.text.includes(node.title))
+      node.context=undefined
     if (node.why || node.context && node.context.proof.basis !== 'user') return
-    node.context = goalContext(source,goalClause(text))
+    // A missing-value marker quoted in a bug report is the user's
+    // complaint, not a missing parser field. Preserve its surrounding verb.
+    const quotation = /[「“”"].{0,30}(?:未记录|无结果|未填写|未提供).{0,26}[」“”"]/.test(text)
+    node.context = goalContext(source,quotation ? text : goalClause(text))
   }
   for (const [i,node] of routes.entries()) {
     if (node.parent || node.origin.basis !== 'agent') continue
     const area = node.area && areaName(node.area)
-    if (area && (areas.get(node.origin.source.id)?.size || 0) >= 3 && specific(area)) {
+    const headings = areas.get(node.origin.source.id)?.size || 0
+    const list = 'text' in node.origin.source && (String(node.origin.source.text).match(/^\s*[-•*]\s+/gm)?.length || 0)>=2
+    if (area && (headings>=3 || headings>=2 && list) && specific(area)) {
+      const aim = recapAim(area,[task,...prior])
+      if (aim?.request) {
+        const lines = sentences(aim.request.text)
+        const target = lines.find(l=>goalSubject(l)===aim.title) || lines.find(l=>l.includes(aim.title))
+        setContext(node,aim.request,target || aim.title)
+        if (aim.request !== request || aim.title !== primary) assignments.set(node.id,aim)
+        continue
+      }
       const requests = [task,...prior].flatMap(g => g.request ? [g.request] : [])
       const object = area.replace(qualifier,'')
       const context = requests.find(q=>q.text.includes(area)) ||

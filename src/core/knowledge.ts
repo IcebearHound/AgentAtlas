@@ -1,9 +1,12 @@
 import type { Direction, DirectionMap } from './directions.ts'
 import type { Reference, Statement } from './directionFacts.ts'
 import { brief } from './types.ts'
-import { flattenRoutes, goalName, verdict, type Citation, type RouteNode, type RouteReview } from './routeMap.ts'
+import { buildRouteMap, flattenRoutes, goalName, verdict, type Citation, type RouteNode, type RouteReview } from './routeMap.ts'
 import { similar, statementLabel, statements, type Point } from './narrative.ts'
-import { anchors } from './directionText.ts'
+import { anchors, promiseCue } from './directionText.ts'
+import type { TopicEncoder } from './topicEncoder.ts'
+import { actionOnly, informative, streamOf, type Reading } from './topicReadings.ts'
+import { supportingOnly } from './solutionEvidence.ts'
 import { safe } from './report.ts'
 import { explicitQuestions } from './questionTopics.ts'
 
@@ -11,6 +14,7 @@ export interface Insight {
   kind: 'knowledge' | 'limit' | 'open' | 'proposal'
   text: string
   label?: string
+  basis?: string
   sources: Citation[]
   rank: number
 }
@@ -19,7 +23,10 @@ export interface Topic {
   label: string
   number?: number
   problem?: string
+  problemSource?: Reference
   period?: string
+  side?: string
+  ratingId?: string
   insights: Insight[]
   question?: Statement
 }
@@ -79,19 +86,132 @@ function order(t: Topic) {
   return t
 }
 
-export function knowledgeMap(map: DirectionMap, review?: RouteReview): KnowledgeMap {
+function fromPoint(p:Point, title:string):Insight {
+  const s = p.source
+  const kind = p.kind==='constraint' ? 'limit' : p.kind==='open' ? 'open' :
+    p.kind==='plan' || p.kind==='trial' || promiseCue.test(p.text) ? 'proposal' : 'knowledge'
+  const label = p.topic !== title && !/我|你|这[次轮个]|现在|已|也加了|还有|还修了|刚才/.test(p.topic || '') ? p.topic : undefined
+  return {kind,text:p.text,rank:p.rank,label,
+    sources:[{source:s,label:statementLabel(s),text:p.text,quote:s.text.includes(p.text)}]}
+}
+
+function addInsight(topic:Topic, insight:Insight) {
+  const duplicate = topic.insights.find(i=>i.kind===insight.kind && similar(i.text,insight.text))
+  if (!duplicate) topic.insights.push(insight)
+  else if (duplicate.rank < insight.rank) Object.assign(duplicate,insight)
+}
+
+// For multi-goal conversations the question is the named feature/problem,
+// not a global category such as "performance". Use the same per-stream
+// readings as the route tree, retaining the original citation on every line.
+function byQuestion(map:DirectionMap, review?:RouteReview, model?:TopicEncoder) {
+  const routes = buildRouteMap(map,map.top,review,model)
+  const reviewed = new Map((review?.roots || []).map(r=>[r.id,readReview(r)]))
+  const gaps = new Set(routes.missing.filter(m=>!m.group).map(m=>'goal/'+m.id))
+  const methods = new Map(flattenRoutes(routes.roots).map(n=>[n.id,n]))
+  const result:Topic[] = []
+  for (const r of routes.readings) {
+    if (!r.approach && !gaps.has(r.id)) continue
+    const earlier = !r.side ? reviewed.get(r.id) : undefined
+    const key = r.side ? r.stream+'/'+r.id : r.id
+    const topic:Topic = {id:key,label:!r.approach ? goalName(r.title,r.question?.text) : r.title,
+      question:r.question,side:r.side,insights:[],problem:r.problem?.text||earlier?.problem,problemSource:r.problem?.source}
+    const node = r.approach && methods.get(r.approach.method)
+    const verified = node?.taskId && node.detail && ['confirmed','adopted'].includes(node.detail.state)
+    const source = r.approach?.source
+    const outcome = r.result
+    // Implementation, reported outcome, and subsequent user feedback are
+    // independent observations. A later complaint must not be buried under
+    // a green build or rewritten into a new decision.
+    let action:Point|undefined
+    if (verified && r.approach && source && !/^(?:v?\d|版本号)/.test(r.approach.text)) {
+      const entries = r.points.filter(p=>p.source.id===source.id && p.kind!=='plan' && p.kind!=='trial')
+      action = entries.find(p=>p.text.includes(r.approach!.text)) ||
+        entries.find(p=>p.topic===r.title || p.topic && node.detail!.evidence[0]?.text.includes(p.topic))
+      let text = action?.text || node.detail!.decision || r.approach.text
+      // Quote the actual action, not an unmeasured purpose clause. A later
+      // user report can contradict that purpose without undoing the change.
+      if (r.boundary?.label==='用户反馈') text = actionOnly(text)
+      if (!promiseCue.test(text) && !/^(?:已采用|采用|最终采用|选定|已落地)$/.test(text) &&
+          !/已(?:经)?(?:发布|安装|推送|打包|装到)|(?:测试|用例)通过/.test(text)) {
+        addInsight(topic,{kind:'knowledge',basis:node.detail!.state==='confirmed'?'方案说明':'选用方案',text,
+          sources:[{label:'公开说明',source,text}],rank:32})
+      }
+    }
+    if (outcome && node?.taskId && !['取舍','作用','已实现','预期','检查发现','改动前','目的'].includes(outcome.label) &&
+        !/^(?:已采用|已放弃|后续决定：)/.test(outcome.text) && outcome.text.length >= 5 &&
+        !topic.insights.some(i=>i.kind==='knowledge' && i.text.includes(outcome.text)) && !promiseCue.test(outcome.text)) {
+      const kind = node.detail && ['discarded','limited','replaced','reverted','failed'].includes(node.detail.state) ? 'limit' : 'knowledge'
+      const agent = 'type' in outcome.source && ['progress','answer'].includes(String(outcome.source.type))
+      addInsight(topic,{kind,basis:outcome.label,text:outcome.text,rank:30,sources:[agent ? {...outcome,label:'公开记录'} : outcome]})
+    }
+    if (r.boundary?.label==='用户反馈') addInsight(topic,{kind:'open',text:r.boundary.text,rank:48,
+      basis:'后续反馈',sources:[r.boundary]})
+    for (const p of r.points) {
+      if (p===action) continue
+      const item = fromPoint(p,r.title)
+      if (item.kind==='proposal' && (p.rank<4 || (p.source.order ?? -1)<(source?.order ?? -1))) continue
+      if (r.approach && !belongs(p,r,node) && (item.kind!=='open' || p.topic)) continue
+      if (item.kind==='limit' && /^(?:旧|初版|原[来先]|上版|此前|之前|当时|当前|目前|截至)/.test(item.text)) item.basis='当时的限制'
+      if (item.kind==='knowledge' && p.kind==='observation' && !p.topic && p.rank<7 && r.approach) continue
+      if (item.kind==='knowledge' && /(?:旧|原[来先]|此前).{0,20}(?:错误|容易|慢|失败|导致)/.test(item.text)) item.kind='limit'
+      if (item.text===topic.problem || item.text===topic.label) continue
+      addInsight(topic,item)
+    }
+    if (earlier) {
+      const live = topic.insights.length>0
+      if (!live) topic.period=earlier.period
+      for (const i of earlier.insights) addInsight(topic,{...i,basis:live ? '早期复盘' : i.basis})
+    }
+    if (node?.taskId && r.approach && !topic.insights.some(i=>i.kind==='knowledge' || i.kind==='proposal') &&
+        source && 'type' in source && ['progress','answer','plan'].includes(String(source.type)) &&
+        ['planned','tried'].includes(node.detail!.state) && !supportingOnly(r.approach.text)) {
+      const basis = node.detail!.state==='planned'?'仅提出':'已尝试'
+      addInsight(topic,{kind:'proposal',basis,text:r.approach.text,rank:2,sources:[r.approach]})
+    }
+    if (topic.insights.length) result.push(order(topic))
+  }
+  const priority = (t:Topic) => {
+    const open = t.insights.find(i=>i.kind==='open')
+    const feedback = open?.basis==='后续反馈'
+    const known = t.insights.some(i=>i.kind==='knowledge')
+    return [feedback?4:known&&open&&!t.period?3:known?2:open?1:0,
+      feedback ? open.sources[0].source.order || 0 : Math.max(...t.insights.filter(i=>i.kind!=='proposal').map(i=>i.sources[0].source.order || 0),0)]
+  }
+  return result.sort((a,b)=>{
+    const x=priority(a),y=priority(b)
+    return y[0]-x[0] || y[1]-x[1]
+  })
+}
+
+function belongs(p:Point,r:Reading,node?:RouteNode) {
+  if (p.source.id===r.approach?.source.id && (r.approach.statement?.includes(p.text) || p.topic===r.title ||
+      p.topic && node?.detail?.evidence[0]?.text.includes(p.topic))) return true
+  if (r.result?.text===p.text || r.problem?.text===p.text) return true
+  if (r.title.length>=2 && (p.topic===r.title || p.text.includes(r.title))) return true
+  const subject = new Set([...anchors([r.title,r.approach?.text,r.problem?.text].join(' '))])
+  const words = [...anchors(p.text)].filter(w=>subject.has(w) &&
+    !/^(?:现在|默认|功能|支持|失败|检查|简单|希望|测试|已经|解决|用户|这个|显示|结果|对话|问题|使用|怎么|没有|通过|方案|实现|然后|采用)$/.test(w))
+  return words.length>=2 || words.some(w=>w.length>=4) ||
+    (!p.topic && p.kind!=='observation' && r.points.length<5)
+}
+
+export function knowledgeMap(map: DirectionMap, review?: RouteReview, model?:TopicEncoder): KnowledgeMap {
   const first = map.goals.find(g => !g.side && g.request) || map.goals.find(g => g.request)
   const goal = first?.request
   const title = first ? first.title : map.top
   const outline = explicitQuestions(map, review?.through)
   const other = outline ? { ...map, goals: outline.remaining } : map
-  const inferred = inferredTopics(other, title, review)
+  const inferred = inferredTopics(other, title, review, model)
   return { goal, title: outline?.title || title, reviewed: inferred.reviewed, topics: outline
     ? [...outline.topics.map(order), ...inferred.topics, ...outline.sides.map(order)] : inferred.topics }
 }
 
-function inferredTopics(map: DirectionMap, title: string, review?: RouteReview) {
-  const reviewed = (review?.roots || []).flatMap(r => readReview(r) || []).map(order)
+function inferredTopics(map: DirectionMap, title: string, review?: RouteReview, model?:TopicEncoder) {
+  if (review || map.goals.length>1) {
+    const topics = byQuestion(map,review,model)
+    if (topics.length) return {topics,reviewed:review?.roots.length||0}
+  }
   const topics = new Map<string, Topic>()
   const newer = (f: Reference) => !review || !!f.side || Number(f.id.slice(f.id.lastIndexOf(':') + 1)) > review.through
   for (const g of map.goals) {
@@ -100,27 +220,23 @@ function inferredTopics(map: DirectionMap, title: string, review?: RouteReview) 
     for (const s of facts) {
       const points = statements(s)
       for (const p of points) {
-        if (p.kind === 'progress' || p.text.length < 5 || /(?:到底要|接下来我会检查|要不要|你希望|你需要|怎么选)/.test(p.text)) continue
-        const kind = p.kind === 'constraint' ? 'limit' : p.kind === 'open' ? 'open' :
-          p.kind === 'plan' || p.kind === 'trial' ? 'proposal' : 'knowledge'
+        if (!informative(p)) continue
         const tag = labelOf(p, g)
         if (tag.id.startsWith('goal/') && (p.kind === 'plan' || p.kind === 'observation' && p.rank < 9 || p.kind === 'trial') &&
           (!g.current || selected.size)) continue
-        const existing = topics.get(tag.id)
+        const id = g.side ? streamOf(s)+'/'+tag.id : tag.id
+        const existing = topics.get(id)
         const label = !g.request && !p.topic && tag.id.startsWith('goal/') ? '当前记录中的发现' : tag.label
         if (label.length < 2) continue
-        const topic: Topic = existing || { id: tag.id, label, insights: [], question: g.request }
+        const topic: Topic = existing || { id, ratingId:tag.id, side:g.side, label, insights: [], question: g.request }
         selected.add(tag.id)
-        if (topic.insights.some(i => i.kind === kind && (i.label || label) === p.topic &&
-          i.sources[0]?.source.id.split(':')[0] === s.id.split(':')[0] && similar(i.text, p.text))) continue
-        topic.insights.push({ kind, text: p.text, rank: p.rank, label: p.topic !== label ? p.topic : undefined,
-          sources: [{ source: s, label: (s.side ? '侧聊 · ' : '') + statementLabel(s), text: p.text, quote: s.text.includes(p.text) }] })
+        addInsight(topic,fromPoint(p,label))
         // Bound the cost of repeated status updates in very long conversations.
         if (topic.insights.length > 48) {
           const best = order(topic).insights
           topic.insights = (['knowledge','limit','open','proposal'] as const).flatMap(k => best.filter(i => i.kind === k).slice(0,9))
         }
-        if (!existing) topics.set(tag.id, topic)
+        if (!existing) topics.set(id, topic)
       }
     }
     if (!selected.size && g.request && newer(g.request) && g === map.current) {
@@ -137,20 +253,42 @@ function inferredTopics(map: DirectionMap, title: string, review?: RouteReview) 
       (t.id.startsWith('goal/') ? -10 : 0) : -1
   }
   const active = [...topics.values()].map(order).sort((a,b) => relevance(b) - relevance(a))
-  return { topics: [...reviewed,...active], reviewed: reviewed.length }
+  // A short correction can stay in a single goal. Don't lose the user's
+  // correction just because no second goal caused the overview to regroup.
+  const one = map.goals.length===1 && map.goals[0]
+  const generic = active.every(t=>(t.ratingId || t.id).startsWith('goal/'))
+  if (one && one.request && (generic || one.facts.some(f=>f.type==='request' || f.type==='choice'))) {
+    const direct = byQuestion(map,review,model)
+    if (generic && direct.some(t=>t.insights.some(i=>i.kind==='knowledge' || i.basis==='后续反馈'))) {
+      if (direct.length===1) direct[0].ratingId='goal/'+one.id
+      return {topics:direct,reviewed:0}
+    }
+    for (const t of direct) {
+      const correction = t.insights.find(i=>i.basis==='后续反馈')
+      if (!correction) continue
+      const ids = new Set(t.insights.filter(i=>i.kind!=='open').map(i=>i.sources[0].source.id))
+      const targets = active.filter(a=>a.insights.some(i=>ids.has(i.sources[0].source.id)))
+      if (targets.length===1) {
+        addInsight(targets[0],correction)
+        order(targets[0])
+      } else if (!active.some(a=>a.id===t.id)) active.unshift(t)
+    }
+  }
+  return { topics: active, reviewed: 0 }
 }
 
 export function knowledgeReport(data: KnowledgeMap, scope: string) {
   const names = { knowledge: '结论与发现', limit: '限制与反例', open: '待确认', proposal: '探索中' }
   const lines = ['# 知识边界 · ' + safe(data.title), '', safe(scope), '']
   for (const topic of data.topics) {
-    lines.push('## ' + safe(topic.label) + (topic.period ? ' · ' + safe(topic.period) : ''), '')
+    lines.push('## ' + safe(topic.label) + (topic.side ? ' · 侧聊：'+safe(topic.side) : '') + (topic.period ? ' · ' + safe(topic.period) : ''), '')
     if (topic.problem) lines.push('问题：' + safe(topic.problem) +
-      (topic.number && topic.question ? '（用户请求 · ' + safe(topic.question.id) + '）' : ''), '')
+      (topic.number && topic.question ? '（用户请求 · ' + safe(topic.question.id) + '）' :
+        topic.problemSource ? '（' + safe(topic.problemSource.id) + '）' : ''), '')
     if (!topic.insights.length) lines.push('没有可归纳的公开结论。')
     for (const p of topic.insights) {
       const refs = [...new Set(p.sources.map(s => s.source.id))].join('、')
-      lines.push('- ' + names[p.kind] + ' · ' + (p.label ? safe(p.label) + '：' : '') + safe(p.text) + '（' + safe(refs) + '）')
+      lines.push('- ' + (p.basis || names[p.kind]) + ' · ' + (p.label ? safe(p.label) + '：' : '') + safe(p.text) + '（' + safe(refs) + '）')
     }
     lines.push('')
   }

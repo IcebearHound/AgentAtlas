@@ -1,7 +1,7 @@
 {
   "name": "agentatlas",
   "displayName": "AgentAtlas",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "private": true,
   "repository": { "type": "git", "url": "https://github.com/IcebearHound/AgentAtlas.git" },
   "description": "在本机归并 Codex 主对话与侧聊的技术路线，沿最新分支查看方案、成效、取舍和原始证据。",

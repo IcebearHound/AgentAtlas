@@ -35,3 +35,21 @@ export const trace = (id: string, cwd = 'D:\\projects\\atlas') => [
   cmd(21,'npm test -- cache.test.ts',0,'PASS 2 tests'),
 ]
 export const encode = (rows: unknown[]) => rows.map(row=>JSON.stringify(row)).join('\n') + '\n'
+
+// An earlier proposal is quantified in a different turn, then named in a
+// release recap. The final prompt reports two distinct unresolved issues.
+export function delayedOutcome() {
+  const answer = (n:number,text:string) => {
+    const row = message(n,text)
+    Object.assign(row.payload,{phase:'final_answer'})
+    return row
+  }
+  return [
+    message(0,'修复预览窗口','user'),answer(1,'预览窗口：默认使用并排布局，保留左右对比。'),
+    message(2,'很多空的商品卡片。按类型合并这些商品卡片','user'),message(3,'我会把分组从“合并商家”改成“合并商品类别”。'),
+    message(4,'优化图片上传','user'),message(5,'回放后，16 个商品类别归成 8 组，全部 120 条记录都保留了。'),
+    answer(6,'- 图片上传：支持断点续传，刷新保留进度。\n- 智能合并商品卡片：使用离线模型归并商品类别，消除空白商品卡片。\n- 预览窗口：直接在预览窗口高亮重复图片，默认定位第一张。'),
+    message(7,'还是有一堆空的商品卡片\n预览窗口还是会重叠','user'),
+    message(8,'用户选择：有商品标题，点进去没内容','user'),message(9,'继续','user'),cmd(10,'npm test',0,'43 passed'),
+  ]
+}

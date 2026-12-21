@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, appendFile, readFile, rm } from 'node:fs/pro
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { cmd, encode, item, message, row, trace } from './fixtures.ts'
+import { cmd, delayedOutcome, encode, item, message, row, trace } from './fixtures.ts'
 
 let home: string, address: string, live: string, server: ChildProcess
 const test = base.extend<{ checked: Page }>({
@@ -996,6 +996,100 @@ test('a slow history index shows recent anchored tasks without guessing the miss
   } finally { finish(); await rm(file,{force:true}) }
 })
 
+test('topic headings open the actual strategy and its later evidence; the same issue is readable in knowledge',async({page})=>{
+  await page.setViewportSize({width:390,height:810})
+  await page.goto(pathToFileURL(resolve('dist/AgentAtlas.html')).href)
+  await page.locator('input[type=file]').setInputFiles({name:'shop.jsonl',mimeType:'application/jsonl',buffer:Buffer.from(encode(delayedOutcome()))})
+  const summary=page.getByRole('complementary',{name:'主题小结'})
+  await action(page,'查看主题：商品卡片').click()
+  await expect(summary).toBeInViewport({ratio:.96})
+  await expect(summary).toContainText('很多空的商品卡片')
+  await expect(summary).toContainText('离线模型归并商品类别')
+  await expect(summary).toContainText('16 个商品类别归成 8 组')
+  await expect(summary).toContainText('有商品标题，点进去没内容')
+  await expect(summary).not.toContainText(/断点续传|重叠|43 passed/)
+  const observed=summary.locator('dd.observed button')
+  await observed.click({button:'right'})
+  for(const name of ['复制','添加到对话','添加到新侧边聊天'])
+    await expect(page.getByRole('menuitem',{name,exact:true})).toBeVisible()
+  await page.keyboard.press('Escape')
+  await observed.click()
+  await expect(page.locator('.record[open]')).toContainText('120 条记录')
+  await action(page,'返回全程路线树').click()
+  await page.keyboard.press('Control+k')
+  await page.getByLabel('搜索技术路线').fill('合并商家')
+  await expect(page.locator('.branch-option strong')).toHaveText(['合并商品类别'])
+  await summary.locator('dd.approach button').click()
+  await expect(page.getByLabel('搜索技术路线')).toHaveCount(0)
+  await expect(page.locator('.route-detail')).toContainText('同主题回放')
+  await expect(page.locator('.route-detail')).toContainText('后续反馈')
+  await action(page,'在单任务中查看').click()
+  await expect(page.locator('.solution-inspector')).toContainText('120 条记录')
+  await action(page,'任务小结').click()
+  await expect(page.locator('.task-reading')).toContainText('有商品标题')
+  await page.keyboard.press('Control+k')
+  await page.getByLabel('搜索技术路线').fill('合并商家')
+  await expect(page.locator('.solution-inspector')).toContainText('仅提出')
+  await expect(page.locator('.solution-inspector')).toContainText('同主题后续')
+  await page.locator('.solution-inspector button').filter({hasText:'离线模型归并商品类别'}).click()
+  await expect(page.locator('.solution-inspector')).toContainText('120 条记录')
+  await expect(page.getByLabel('搜索技术路线')).toHaveCount(0)
+  await action(page,'知识边界').click()
+  await page.locator('.topic-link').filter({hasText:'商品卡片'}).click()
+  const reader=page.locator('.topic-reader')
+  await expect(reader).toContainText('要解决什么')
+  await expect(reader.locator('.insight-section.green')).toContainText('120 条记录')
+  await expect(reader.locator('.insight-section.green')).not.toContainText('消除空白商品卡片')
+  await expect(reader.locator('.insight-section.amber')).toContainText('有商品标题，点进去没内容')
+  await reader.getByTitle('查看问题依据').click()
+  await expect(page.locator('.record[open]')).toContainText('很多空的商品卡片')
+  await action(page,'返回知识边界').click()
+  await expect(reader).toContainText('有商品标题，点进去没内容')
+  await action(page,'返回上一步').click()
+  await page.locator('.topic-link').filter({hasText:'预览窗口'}).click()
+  await expect(reader).toContainText('预览窗口还是会重叠')
+  await expect(reader).not.toContainText('商品卡片')
+})
+
+test('a large single task opens legibly near the selected branch without covering it with the toolbar',async({page})=>{
+  const rows = [message(0,'优化检索耗时','user'),...['分段加载','请求合并','字典索引','缓存预热','倒排表',
+    '列式存储','并行检索','稀疏索引','分页预取','后台刷新'].map((name,i)=>message(i+1,'先试'+name+'。'))]
+  await page.goto(pathToFileURL(resolve('dist/AgentAtlas.html')).href)
+  await page.locator('input[type=file]').setInputFiles({name:'search.jsonl',mimeType:'application/jsonl',buffer:Buffer.from(encode(rows))})
+  await expect(page.locator('.branch-option')).toHaveCount(10)
+  await action(page,'单任务').click()
+  for(const width of [1120,375]) {
+    await page.setViewportSize({width,height:800})
+    await expect(page.locator('.method-node')).toHaveCount(10)
+    await expect.poll(()=>page.locator('.solution-map').evaluate(map=>{
+      const selected=map.querySelector('.method-node[aria-pressed=true]')!.getBoundingClientRect()
+      const toolbar=map.querySelector('.canvas-toolbar')!.getBoundingClientRect()
+      const box=map.getBoundingClientRect()
+      return selected.top>=box.top && selected.bottom<=toolbar.top && selected.left>=box.left &&
+        selected.right<=box.right && parseInt(map.querySelector('.zoom-label')!.textContent!)>=90
+    })).toBe(true)
+    await action(page,'上一条路线').click()
+    await expect(page.locator('.method-node[aria-pressed=true]')).toBeInViewport({ratio:.98})
+  }
+  await action(page,'适应画布').click()
+  await expect(page.locator('.method-node').first()).toBeInViewport()
+  await expect(page.locator('.method-node').last()).toBeInViewport()
+})
+
+test('a finding without a concrete method opens its own evidence instead of a hollow title',async({page})=>{
+  const rows=[message(1,'客户为何会串单','user'),message(2,'根因是两个租户共用了缓存键。'),
+    message(3,'跨区请求尚未验证。'),message(4,'继续','user'),cmd(5,'git status')]
+  await page.goto(pathToFileURL(resolve('dist/AgentAtlas.html')).href)
+  await page.locator('input[type=file]').setInputFiles({name:'orders.jsonl',mimeType:'application/jsonl',buffer:Buffer.from(encode(rows))})
+  await expect(page.locator('.route-wait')).toHaveCount(0)
+  await expect(page.locator('.topic-findings')).toContainText('跨区请求尚未验证')
+  await expect(page.locator('.branch-option')).toHaveCount(0)
+  await action(page,'单任务').click()
+  await expect(page.locator('.task-menu')).toHaveCount(0)
+  await page.locator('.topic-findings dd.observed button').click()
+  await expect(page.locator('.record[open]')).toContainText('共用了缓存键')
+})
+
 test('latest branch is already in view, highlights survive grouping and empty prompts never become tasks',async({page})=>{
   const file = join(home,'sessions','rollout-recent.jsonl')
   const events = ['合并购物车','压缩导出文件','优化登录验证','裁剪图片','优化服务器查询','加快页面渲染',
@@ -1012,6 +1106,10 @@ test('latest branch is already in view, highlights survive grouping and empty pr
     await expect(latest).toBeInViewport({ratio:.9})
     await expect(latest).toContainText('内存索引')
     await expect(latest).toContainText('180 ms')
+    await latest.locator('.stage-topic').click()
+    await expect(page.locator('.reading-detail')).toContainText('180 ms')
+    await expect(page.locator('.reading-detail')).toBeInViewport({ratio:.95})
+    await action(page,'收起主题小结').click()
     await expect(page.locator('.stage-branch')).toHaveCount(3)
     await expect(page.locator('.route-wait')).toHaveCount(0)
     await expect(page.locator('.route-links path[data-age="3"]').first()).toBeAttached()

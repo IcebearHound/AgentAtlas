@@ -6,15 +6,176 @@ import { buildDirections, combinedDirections } from '../src/core/directions.ts'
 import { indexDirections, type DirectionFact } from '../src/core/directionFacts.ts'
 import { buildRouteMap, filterRoutes, flattenRoutes, routeReport, taskTrees, type RouteReview } from '../src/core/routeMap.ts'
 import { resultLine, whyLine } from '../src/core/solutionEvidence.ts'
-import { buildSolutions } from '../src/core/solutions.ts'
+import { buildSolutions, solutionReport } from '../src/core/solutions.ts'
+import { laterChoice, notesOnly, readingLines, relatedOutcome } from '../src/core/topicReadings.ts'
 import { conversation } from '../src/core/conversation.ts'
 import { knowledgeMap } from '../src/core/knowledge.ts'
-import { cmd, decode, message } from './fixtures.ts'
+import { cmd, decode, delayedOutcome, message } from './fixtures.ts'
 
 const encoder = new TopicEncoder(readFileSync('assets/topics.bin'))
 const book = (...rows:unknown[]) => buildDirections(indexDirections(decode(...rows)), '项目开发')
 const ask = (n:number, t:string) => message(n,t,'user')
 const project = (...rows:unknown[]) => buildRouteMap(book(...rows),'项目开发',undefined,encoder)
+
+test('opening a topic finds the method, dated observation and later correction across turns and both views',()=>{
+  const rows = delayedOutcome()
+  const source = book(...rows)
+  const map = buildRouteMap(source,'项目开发',undefined,encoder)
+  const topic = map.readings.find(r=>r.title==='商品卡片')!
+  assert.equal(map.roots.length,3)
+  assert.equal(map.missing[0].group,topic.id)
+  assert.equal(topic.problem?.text,'很多空的商品卡片')
+  assert.equal(topic.approach?.text,'离线模型归并商品类别')
+  assert.equal(topic.approach?.source.id,'test:600')
+  assert.equal(topic.result?.source.id,'test:500')
+  assert.equal(topic.result?.label,'回放结果')
+  assert.match(topic.result!.text,/16 个商品类别归成 8 组/)
+  assert.equal(topic.boundary?.source.id,'test:800')
+  assert.match(topic.boundary!.text,/点进去没内容/)
+  assert.equal(map.readings.find(r=>r.title==='预览窗口')?.boundary?.text,'预览窗口还是会重叠')
+  const upload = map.readings.find(r=>r.title.includes('上传'))!
+  assert.doesNotMatch(readingLines(upload).map(p=>p.text).join(' '),/重叠|商品|43 passed|类别/)
+  const task = taskTrees(source,encoder).find(t=>t.task.title==='商品卡片')!
+  const [planned,action]=task.routes
+  assert.equal(planned.state,'planned')
+  assert.equal(task.focus?.id,action.id)
+  assert.equal(laterChoice(topic,planned.id,planned.origin.source,planned.title)?.method,action.id)
+  assert.equal(relatedOutcome(topic,planned.id,planned.origin.source),undefined)
+  assert.equal(relatedOutcome(topic,action.id,action.origin.source)?.source.id,'test:500')
+  assert.equal(map.stages.find(s=>s.id===action.id)?.result?.label,'同主题回放')
+  assert.equal(action.finding,undefined)
+  for (const report of [solutionReport(task,'全部'),routeReport(map,'全部')])
+    assert.match(report,/回放结果：.{0,60}120 条记录.+\n.*用户反馈：有商品标题，点进去没内容/)
+  const key = knowledgeMap(source,undefined,encoder).topics[0]
+  assert.equal(key.label,'商品卡片')
+  assert.equal(key.problemSource?.id,'test:200')
+  assert.deepEqual(key.insights.map(i=>i.basis),['方案说明','回放结果','后续反馈'])
+  assert.doesNotMatch(key.insights.map(i=>i.text).join(' '),/消除空白|重叠|断点续传|43 passed/)
+  assert.equal(key.insights.at(-1)?.kind,'open')
+  const earlier = project(...rows.slice(0,4)).readings.find(r=>r.title.includes('商品卡片'))!
+  assert.equal(earlier.approach?.label,'仅提出')
+  assert.equal(earlier.result,undefined)
+  assert.equal(earlier.boundary,undefined)
+  const other = project(...rows.slice(0,7),ask(7,'还是有一堆空的商品卡片\n编辑器还是没有保存功能'))
+  assert.equal(other.readings.find(r=>r.title==='商品卡片')?.boundary?.text,'还是有一堆空的商品卡片')
+})
+
+test('a diagnosis without a method remains readable; a checklist or tool-only task is not a diagnosis',()=>{
+  const map=project(ask(0,'为何会串单'),message(1,'根因是两个租户共用了缓存键。'),
+    message(2,'跨区请求尚未验证。'),ask(3,'确认配置'),cmd(4,'git status'),
+    message(5,'你看到的错误是哪一种？\n- 缓存损坏\n- 页面显示不完整'),cmd(6,'npm test',0,'12 passed'))
+  const notes=notesOnly(map.readings,map.missing.map(m=>m.id))
+  assert.equal(map.count,0)
+  assert.equal(notes.length,1)
+  assert.match(notes[0].result!.text,/共用了缓存键/)
+  assert.equal(notes[0].boundary?.text,'跨区请求尚未验证')
+  assert.match(routeReport(map,'全部'),/已有发现[\s\S]*租户共用了缓存键[\s\S]*跨区请求尚未验证/)
+  assert.doesNotMatch(notes.map(n=>readingLines(n).map(p=>p.text)).join(' '),/12 passed|缓存损坏|页面显示/)
+})
+
+test('a question heading does not erase the report beneath it or count suggested replies as findings',()=>{
+  const target = book(ask(0,'优化查询'), message(1,[
+    '### 为什么改用索引？','- 先试全表扫描。实测 850 ms，放弃。',
+    '- 改用倒排索引。实测 82 ms。','- 最终采用倒排索引，因为满足延迟目标。',
+    '', '你看到的是哪一种？', '- 缓存损坏', '- 已修复分页',
+  ].join('\n')))
+  const map = buildRouteMap(target,'项目开发',undefined,encoder)
+  assert.equal(map.count,2)
+  assert.equal(map.readings[0].approach?.text,'倒排索引')
+  assert.match(map.readings[0].alternative!.text,/全表扫描.+850 ms/)
+  assert.match(map.readings[0].result!.text,/82 ms/)
+  const claims = knowledgeMap(target,undefined,encoder).topics.flatMap(t=>t.insights.map(i=>i.text)).join(' ')
+  assert.match(claims,/82 ms/)
+  assert.doesNotMatch(claims,/缓存损坏|已修复分页/)
+})
+
+test('filtering inputs is not a rejection of the previous technique, and a quoted heading is not a new switch',()=>{
+  const map = project(ask(0,'改进报告的提取'),message(1,'已将文档拆成独立章节。'),
+    message(2,'当作者用“为什么改用索引？”作标题时，旧解析器会把整段误当成问卷。现在只排除可勾选的选项。'))
+  const methods = flattenRoutes(map.roots).filter(n=>n.detail)
+  assert.equal(methods.length,2)
+  assert.equal(methods[0].detail!.state,'confirmed')
+  assert.equal(methods[1].title,'只排除可勾选的选项')
+  assert.match(methods[1].detail!.why!,/“为什么改用索引？”作标题时.+误当成问卷/)
+  assert.match(map.stages.at(-1)!.problem,/误当成问卷/)
+  assert.equal(map.stages.at(-1)!.result,undefined)
+  assert.doesNotMatch(methods[0].detail!.decision!,/问卷|可勾选/)
+})
+
+test('a short correction in one goal survives in both views, with the reported fix and its cause',()=>{
+  const rows = [ask(0,'解决卡片不显示'),message(1,'根因是父级容器没有设置高度。已给外层增加最小高度，卡片恢复正常。')]
+  const before=knowledgeMap(book(...rows),undefined,encoder).topics[0]
+  assert.match(before.problem!,/父级容器没有设置高度/)
+  assert.match(before.insights[0].text,/增加最小高度.+卡片恢复正常/)
+  const after = book(...rows,ask(2,'还是不行'))
+  assert.equal(after.goals.length,1)
+  const topic = knowledgeMap(after,undefined,encoder).topics[0]
+  assert.equal(topic.ratingId,before.ratingId)
+  assert.equal(topic.insights.find(i=>i.basis==='后续反馈')?.text,'还是不行')
+  const route = buildRouteMap(after,'项目开发',undefined,encoder).readings[0]
+  assert.equal(route.approach?.text,'给外层增加最小高度')
+  assert.equal(route.boundary?.source.id,'test:200')
+  assert.equal(project(ask(0,'补全回归用例'),message(1,'已给显示模块增加了回归测试。')).count,0)
+  const facet = knowledgeMap(book(ask(0,'修复商品卡片'),message(1,'现在已接入商品缓存。'),ask(2,'还是不对')),undefined,encoder)
+  assert.equal(facet.topics.length,1)
+  assert.ok(facet.topics[0].insights.some(i=>i.basis==='后续反馈' && i.text==='还是不对'))
+})
+
+test('a completed switch keeps its own measurements; former setup limits are dated rather than current',()=>{
+  const data = book(ask(0,'解决接口超时'),message(1,'先试全表扫描。实测 850 ms。'),
+    message(2,'改用了游标分页。实测 43 ms。当前游标分页尚未验证跨区请求。当前项目尚未连接发布平台。'),
+    ask(3,'配置发布渠道'),message(4,'已给构建阶段增加发布入口。'))
+  const map = buildRouteMap(data,'项目开发',undefined,encoder)
+  assert.equal(map.readings[0].approach?.text,'游标分页')
+  assert.match(map.readings[0].result!.text,/43 ms/)
+  assert.match(map.readings[0].alternative!.text,/全表扫描.+850 ms/)
+  assert.equal(map.readings[0].boundary,undefined)
+  const items = knowledgeMap(data,undefined,encoder).topics.flatMap(t=>t.insights)
+  assert.equal(items.find(i=>i.text.includes('跨区请求'))?.basis,'当时的限制')
+  assert.equal(map.readings[0].points.find(p=>p.text.includes('尚未连接'))?.kind,'constraint')
+  assert.ok(!items.some(i=>i.text.includes('尚未连接')))
+})
+
+test('only a measured alternative owns its metrics, and dual-purpose progress is not an implementation',()=>{
+  const alternative = project(ask(0,'优化检索速度'),message(1,'先试分片加载。实测耗时 300 ms，放弃。'),
+    message(2,'改用内存索引。实测耗时 41 ms。最终采用内存索引。'))
+  const [r]=alternative.readings
+  assert.match(r.alternative!.text,/分片加载.+300 ms/)
+  assert.equal(r.problem?.text,'优化检索速度')
+  assert.equal(r.approach?.text,'内存索引')
+  assert.match(r.result!.text,/41 ms/)
+  const different = project(ask(0,'提高检索效率'),message(1,'先试分段索引。实测查询耗时 120 ms。'),
+    message(2,'最终采用内存预热，因为能减少磁盘访问。'),message(3,'回放发现分段索引从 800 条减少到 200 条。'))
+  assert.doesNotMatch(different.readings[0].result?.text||'',/200 条|120 ms/)
+  const pending = book(ask(0,'优化缓存'),message(1,'我这次会先核对缓存失效问题，再把缓存改为按账户拆分。'),
+    ask(2,'继续'),cmd(3,'npm test',0,'23 passed'),ask(4,'查看缺少哪些文档'),cmd(5,'git status'))
+  const proposed=buildRouteMap(pending,'项目开发',undefined,encoder).readings[0]
+  assert.equal(proposed.approach?.label,'仅提出')
+  assert.equal(proposed.result,undefined)
+  assert.equal(knowledgeMap(pending,undefined,encoder).topics[0].insights[0].kind,'proposal')
+})
+
+test('same heading and same display name never mix results, feedback or ratings between attached chats',()=>{
+  const part = (id:string,ms:number):DirectionFact[] => [
+    {id:id+':1',time:1,type:'request',text:'优化商品搜索'},
+    {id:id+':2',time:2,type:'answer',text:'采用倒排表。实测耗时 '+ms+' ms。'},
+    {id:id+':3',time:3,type:'request',text:'商品搜索还是太慢，等待了 '+ms+' ms'},
+  ]
+  const map = combinedDirections(part('main',420),'主线',[
+    {id:'one',title:'同名实验',facts:part('one',12)},{id:'two',title:'同名实验',facts:part('two',98)}])
+  const whole = buildRouteMap(map,'项目开发',undefined,encoder)
+  assert.equal(whole.roots.length,1)
+  const readings=whole.readings.filter(r=>r.approach)
+  assert.equal(readings.length,3)
+  for (const r of readings) {
+    assert.ok(readingLines(r).every(p=>p.source.id.startsWith(r.stream+':')))
+    assert.ok(r.result && r.boundary)
+    assert.notEqual(r.result.source.id,r.boundary.source.id)
+  }
+  const related=knowledgeMap(map,undefined,encoder).topics
+  assert.equal(new Set(related.map(t=>t.id)).size,3)
+  for (const topic of related) assert.equal(new Set(topic.insights.flatMap(i=>i.sources.map(s=>s.source.id.split(':')[0]))).size,1)
+})
 
 test('offline model groups paraphrases across intervening tasks without using an outcome as a topic', () => {
   assert.ok(similarity(encoder.embed('身份认证'),encoder.embed('登录验证')) >

@@ -13,8 +13,35 @@ export function prose(raw: string) {
 const trim = (s: string) => s.trim().replace(/^[：:，,、\s]+|[，。；：！？!?;,\s]+$/g, '')
 const filler = /^(?:好[的吧]?|可以|收到|明白(?:了)?|完成|没问题|需要注意的是|可以的|接下来|okay|sure|yes|done|here['’]s (?:the |my )?(?:plan|summary))$/i
 export function sentences(text: string) {
-  return prose(text).split(/[\n。！？!?；;]+|(?<=[a-z0-9)])\.\s+(?=[A-Z])/i)
+  return prose(text).split(/[\n。！？!?；;]+(?![”」』"])|(?<=[a-z0-9)])\.\s+(?=[A-Z])/i)
     .map(trim).filter(s => s && !filler.test(s) && !/^(:{2}|[|#<>]|[{[]["{]|(?:[A-Z]:\\)|\/(?:usr|home|Users)\/)/.test(s))
+}
+
+// An interactive question is logged as ordinary prose with bullet choices.
+// Remove just that block, not a whole report headed “What worked?”.
+export function answerLines(text:string) {
+  const input = text.split('\n')
+  if (!/[？?]/.test(text)) return input
+  const output:string[] = []
+  const bullet = /^\s*[-•*]\s+/
+  for (let i=0; i<input.length; i++) {
+    const line = input[i]
+    if (/[？?]/.test(line) && !bullet.test(line)) {
+      let start = i+1
+      while (start<input.length && !input[start].trim()) start++
+      let end = start
+      while (end<input.length && bullet.test(input[end])) end++
+      if (end>start) {
+        const options = input.slice(start,end).join('\n')
+        const ask = /(?:请(?:选|确认|打开)|[你您](?:看到|能否|能看|希望|想要|选择|愿意|偏好)|怎么选|哪一种|要不要|是否允许|要我|which .{0,40}(?:you|prefer)|would you|can you)/i.test(line)
+        const report = /^\s*#{1,6}\s/.test(line) || /(?:实测|复测|回放|验证了|已验证|最终采用|已放弃|先试|改用|根因|原因是|导致|发现|已修复|[，,]放弃|测得|measured|tried|switched to|root cause|we (?:found|chose))/i.test(options)
+        if (ask || !report) { i=end-1; continue }
+        if (/[？?][\s*]*$/.test(line)) continue
+      }
+    }
+    output.push(line)
+  }
+  return output
 }
 
 export function concise(s: string, length = 64) {
@@ -70,6 +97,9 @@ export const rejectCue = /(?:放弃|已排除|改回|回退到|未采用|不再(
 export const resultCue = /(?:完成(?:了|开发|验证|安装|打包|接入|实现|发布|部署|迁移|修复)|已(?:经)?(?:实现|发布|部署|支持|接通|修复|修正|解决|找到|验证|通过|生成|安装|注册|上线|完成|打开|切换|推送|确认|加入|集成|恢复|提交|更新|生效)|实测|达标|验证(?:了|通过)|成功|已生效|测试通过|检查通过|修好|已确认|可以(?:正常|直接)|能(?:直接|正常)|生效了|根因|原因是|结果是|从.{1,40}(?:降|增|升|缩短)至|\b(?:verified|fixed|completed|implemented|found|released|deployed|passed|resolved|reduced|works|built|shipped|root cause)\b)/i
 export const problemCue = /(?:但(?:是)?|发现|因为|由于|问题|限制|风险|失败|未通过|无法|不足|冲突|不一致|缺(?:少|乏)|丢失|瓶颈|超时|太慢|不支持|不能|受阻|没有(?:达到|成功|权限)|\b(?:failed|error|because|could(?:n't| not)|cannot|blocked|slower|missing|incorrect|mismatch|bottleneck)\b)/i
 export const futureCue = /(?:接下来|下一步|我(?:会|要|将|先|打算|准备)|计划(?:先|把|将|增加|是|做)|准备(?:先|把|改|试)|优先(?:尝试|检查)|打算|建议(?:先|尝试|改)|尚(?:未|需)|还(?:需|要)(?:要)?|待(?:核对|确认|验证|检查)|\b(?:next|I['’]ll|I will|we will|plan to|still need|remaining|TODO|pending)\b)/i
+// Keep the tense of a promise across comma-separated steps. In particular
+// "我这次会先 …，再把 X 改成 Y" does not mean that Y has already shipped.
+export const promiseCue = /(?:我(?:们)?(?:这次|这轮|接下来|现在|还|也|随后|之后|将)?(?:会|将要?|准备|打算|计划)|接下来(?:先|会|将)|\b(?:we|i)(?:['’]ll| will| plan to)\b)/i
 const decisive = /(?:采用|改用|选择|决定|定位到|找到了|识别到|确定|保留|改成|原因|确认|关键|需要|应该|推荐|改为|优先|而是|所以|因此|\b(?:use|choose|chosen|decided|recommend|prefer|instead|enable)\b)/i
 const concrete = /(?:\d+\s*(?:个|项|条|次|ms\b|%|秒|分钟).{0,40}(?:得到|降到|缩短|提高|减少|归出|归为|分成|识别出|通过)|(?:我|我们)(?:新?加了|加入了|补了|实现了|修复了|接通了)|已(?:把|将).{2,36}(?:接入|改为|切换到|迁移到|集成到)|(?:降到|降至|提升至|缩短至|减少到|减至|提高到)\s*\d+)/i
 

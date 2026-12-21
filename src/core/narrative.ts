@@ -1,5 +1,5 @@
 import type { Statement } from './directionFacts.ts'
-import { anchors, futureCue, rejectCue, remaining, resultCue, sentences } from './directionText.ts'
+import { anchors, answerLines, futureCue, promiseCue, rejectCue, remaining, resultCue, sentences } from './directionText.ts'
 import { comparisons, conditional, problem, proposed, resolution } from './solutionText.ts'
 import { brief } from './types.ts'
 
@@ -28,14 +28,20 @@ const multiTitle = /^(?:目标|任务|方案|结论|发现|原因|结果|改动|
 export const underway = /^(?:(?:现在|目前|此刻|接下来)[，, ]*)?(?:我(?:们)?)?(?:(?:现在|目前)?正在|正用|在(?:核对|复核|复查|验证|检查|排查|测试|调试|试用|处理|修改|修复|跟进))|^(?:we(?:['’]re| are)|i(?:['’]m| am)) (?:now )?\w+ing\b/i
 export const delivery = /已(?:经)?(?:装到|安装|部署|发布|上线|推送|交付|上传|合并|提交)(?!的)|\b(?:deployed|installed|published|shipped|released)\b/i
 function classify(line: string, s: Statement): Signal {
+  if (s.type === 'plan') return 'plan'
+  if (/(?:误(?:判|识别)|错误).{0,30}(?:已(?:经)?消失|不再出现|已修复)/.test(line)) return 'observation'
+  if (/(?:是解析错误|识别错误|误(?:判|识别|当|合并)(?:成|为|了|：)|旧(?:版|逻辑|方案).{1,46}(?:容易|导致|所以|才会)|上版只)/.test(line) && !promiseCue.test(line)) return 'constraint'
   const choice = resolution(line)
   if (hypothetical.test(line)) return 'plan'
   if (/^.{0,8}(?:尚未|还没|未能|未经|没有|未)(?:通过|测|复测|验证|确认|核对|完成|启动|结束|记录).{0,8}?(?:的情况下|时|之前)[，,]/.test(line)) return 'principle'
-  if (uncertain.test(line.replace(/[「“]未确认[」”]/g,'')) || remaining(line)) return 'open'
+  const status = line.replace(/[「“][^」”]{0,56}(?:未确认|未验证|没验证)[」”]/g,'')
+  if (uncertain.test(status) || remaining(status)) return 'open'
   if (underway.test(line)) return 'progress'
+  if (promiseCue.test(line) || /(?:也会|会按|会把|将按|将由|会先|会改为|会单独|会使用).{2,55}(?:纳入|验证|检查|处理|实测|展示|隔离|更新|匹配|测试|执行|保留|标明|避免)/.test(line) &&
+    !/(?:已(?:经)?|现已|现在|改完|实测过|确认过)/.test(line)) return 'plan'
   if (/(?:我(?:们)?(?:将|会|正在|在补|接下来|计划|准备|打算|预计)|建议首次|可以考虑|接下来会|还可以加|^(?:下一步|接下来|建议|计划|待办|预计)|(?:有望|目标是|预计能|预期能|争取|计划在|将会|会直接)|\b(?:expected to|aim to|planning to|hoping to|targeting|we expect|i expect)\b)/i.test(line)) return 'plan'
   if (/^(?:我(?:们)?(?:将|会|打算)|接下来|为此我会)/.test(s.text) && !resultCue.test(line) && !/(?:已经|实际|此前|原先|目前|当前|原因|发现了|实测|旧版|故障|已有|现状)/.test(line)) return 'plan'
-  if (s.type === 'plan' || proposed.test(line) || /^(?:现在|这次|所以|接下来|然后|之后|下一步|同时|这里|因此|为此|接着|后面|下面|我接下来|后续|当前)?(?:我(?:们)?(?:也|还|接下来)?(?:将|会|要|打算|准备|先)|计划|将(?:会|采用|使用)|准备|打算|拟|预计|先(?:检查|分析|查|定位|试|验证|确认|尝试|做|看)|可以考虑|待开始|进行中)|\b(?:we|i)(?:['’]ll| will| plan to| am going to)\b/i.test(line) ||
+  if (proposed.test(line) || /^(?:现在|这次|所以|接下来|然后|之后|下一步|同时|这里|因此|为此|接着|后面|下面|我接下来|后续|当前)?(?:我(?:们)?(?:也|还|接下来)?(?:将|会|要|打算|准备|先)|计划|将(?:会|采用|使用)|准备|打算|拟|预计|先(?:检查|分析|查|定位|试|验证|确认|尝试|做|看)|可以考虑|待开始|进行中)|\b(?:we|i)(?:['’]ll| will| plan to| am going to)\b/i.test(line) ||
     conditional.test(line) || /(?:将会|计划(?:先|把|将)|接下来会|建议(?:用|先|把|采用))/.test(line)) return 'plan'
   if (choice === 'adopted' || choice === 'replaced' || choice === 'limited' || /(?:改用|转向|切换到|最终选|决定用|改为|决定保留|[，,]换成|switched to)/i.test(line) &&
       !/(?:没有|尚未|不|没|无需|避免)(?:再|会|想|要|应该|直接)?(?:改用|转向|切换到|改为|换成)/.test(line)) return 'decision'
@@ -79,8 +85,7 @@ export function statements(s: Statement) {
     const summary = [...new Set([r.finding || r.reason || r.why, r.decision].filter(Boolean))].join('，')
     add(summary, kind, r.title)
   }
-  const input = s.text.replace(/~~~[\s\S]*?(?:~~~|$)/g, '').replace(/```[\s\S]*?(?:```|$)/g, '').split('\n')
-  const options = /[？?].*\n\s*[-•]\s/.test(s.text)
+  const input = answerLines(s.text.replace(/~~~[\s\S]*?(?:~~~|$)/g, '').replace(/```[\s\S]*?(?:```|$)/g, ''))
   let heading: string | undefined
   for (const part of input) {
     const header = part.match(/^\s*(?:#{1,6}\s+|\*\*(?=[^*]{2,48}\*\*\s*$))(.{2,48}?)(?:\*\*)?\s*$/)
@@ -97,7 +102,6 @@ export function statements(s: Statement) {
         add(gap[2],'open',heading)
       } else add(line,undefined,heading)
     }
-    if (options) break
   }
   return points
 }

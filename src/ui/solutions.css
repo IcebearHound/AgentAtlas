@@ -7,6 +7,9 @@
   padding:0 8px;border-radius:7px;background:var(--panel);border:1px solid var(--line);white-space:nowrap;margin-right:auto}
 .task-menu:hover,.task-menu:focus-within{background:var(--tint);color:var(--primary);border-color:var(--lavender)}
 .task-menu select{position:absolute;inset:0;opacity:0;width:100%;height:100%}
+.task-menu{min-width:0}
+.task-menu strong{font-weight:570;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:18em;color:var(--ink)}
+@media(max-width:810px){.task-menu strong{display:none}}
 .live-tree,.scope-label,.solution-toolbar .text-button{font-size:12px;color:var(--muted);white-space:nowrap;gap:6px}
 .scope-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .live-tree:hover,.solution-toolbar .text-button{color:var(--primary)}
@@ -25,8 +28,8 @@
 .solution-board .solution-search{margin:8px 14px 6px;flex:none;width:auto;max-width:none;min-height:35px;background:var(--paper)}
 .solution-main{flex:1;display:flex;min-height:0;min-width:0}
 .solution-map{flex:1;min-width:0;min-height:0}
-.solution-map .viewport{background-color:var(--canvas);background-image:radial-gradient(circle,var(--dots) .9px,transparent 1px)}
-.solution-map .canvas-toolbar,.solution-map .canvas-toolbar.move-up{bottom:12px;top:auto;left:50%;transform:translateX(-50%)}
+.solution-map .viewport{bottom:48px;background-color:var(--canvas);background-image:radial-gradient(circle,var(--dots) .9px,transparent 1px)}
+.solution-map .canvas-toolbar,.solution-map .canvas-toolbar.move-up{bottom:6px;top:auto;left:50%;transform:translateX(-50%);box-shadow:none}
 .solution-map .canvas-toolbar .icon{width:29px;height:28px}
 .solution-map .canvas-toolbar i{margin:0 2px}
 .solution-map .map-pos{transition:opacity .15s}
@@ -74,9 +77,10 @@
 .solution-fold:hover{color:var(--paper);background:var(--status)}
 .sideways .solution-root strong{-webkit-line-clamp:4;font-size:15px}
 .sideways .solution-root{padding:8px}
-.sideways .method-node{padding:9px 12px;gap:4px;justify-content:center}
-.sideways .method-node strong{-webkit-line-clamp:1}
-.sideways .method-node p{-webkit-line-clamp:2}
+.sideways .method-node{padding:6px 11px;gap:3px;justify-content:center}
+.sideways .method-node strong{-webkit-line-clamp:2;font-size:15px;line-height:1.29}
+.sideways .method-node p{-webkit-line-clamp:2;min-height:1.32em;flex:0 1 auto;line-height:1.32}
+@container(max-height:92px){.sideways .method-node p{-webkit-line-clamp:1;flex:none}}
 .thin .method-node,.thin .finding-node{padding:8px 8px;gap:5px}
 .thin .method-node strong{font-size:15px}
 .thin .solution-badge{padding:4px;font-size:12px}
@@ -106,9 +110,36 @@
 .solution-proof{font-size:13px;gap:10px;padding:6px 0}
 .solution-proof span{color:var(--quiet);font-size:12px;white-space:nowrap;margin-top:1px}
 .solution-proof svg{margin-left:auto}
-.solution-prompt{display:flex;flex-direction:column;align-items:flex-start;gap:5px;margin-top:5px}
-.solution-prompt button{font-size:12px;gap:5px}
-.solution-prompt textarea{width:100%;min-height:96px}
+.task-reading{background:var(--paper);border-bottom:1px solid var(--line);padding:0 22px;flex:none;max-height:32%;overflow:auto}
+.task-reading>button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;justify-content:start;font-size:13px;line-height:1.55;min-height:36px}
+.task-reading>button span{color:var(--deep);font-weight:580}
+.task-reading>button strong{overflow:hidden;text-overflow:ellipsis;font-weight:480;flex:1}
+.task-reading>button svg{color:var(--muted)}
+.task-reading>button:hover{color:var(--blue)}
+.topic-reading{margin:4px 0 12px;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;font-size:var(--word,14px);line-height:1.65}
+.topic-reading dt{color:var(--muted);font-size:.93em;font-weight:550}
+.topic-reading dt.observed{color:var(--green)}
+.topic-reading dt.limit,.topic-reading dd.limit button{color:var(--amber)}
+.topic-reading dt.previous{color:var(--muted)}
+.topic-reading dt.approach{color:var(--blue)}
+.topic-reading dd{min-width:0;margin:0;overflow-wrap:anywhere}
+.topic-reading dd button{display:inline;white-space:normal;overflow-wrap:anywhere;text-align:left;font:inherit;line-height:inherit}
+.topic-reading dd button svg{margin-left:4px;vertical-align:-1px;color:var(--quiet)}
+.topic-reading dd.approach button{font-weight:600}
+.topic-reading dd button:hover{color:var(--deep)}
+.topic-reading time{color:var(--quiet);font-size:12px;white-space:nowrap;margin-left:6px;font-variant-numeric:tabular-nums}
+.topic-findings{padding:22px clamp(15px,4vw,56px);width:100%;max-width:1080px;overflow-wrap:anywhere;background:var(--paper)}
+.solution-board>.topic-findings{overflow:auto;flex:1;max-width:none}
+.topic-findings header{display:flex;gap:9px;align-items:center;color:var(--deep)}
+.topic-findings h2{font-size:18px;font-weight:630}
+.topic-findings article{border-bottom:1px solid var(--line);padding:17px 0 3px}
+.topic-findings h3{font-size:16px;margin:0 0 8px}
+.topic-findings>button{gap:4px;color:var(--deep);font-size:13px;padding:13px 0}
+@media(max-width:600px){
+  .task-reading{padding:0 12px}
+  .task-reading>button{min-height:32px;font-size:12.5px}
+  .topic-reading{gap:6px 10px}
+}
 @media(max-width:1020px){
   .solution-toolbar,.solution-conclusion{padding:0 16px}
   .solution-main{flex-direction:column}

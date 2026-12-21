@@ -100,6 +100,7 @@ async function main() {
     throw e
   }
   console.log('AgentAtlas ' + version + ' 已安装。入口：对话 → 新建标签页 → 自定义 → AgentAtlas。')
-  console.log('若暂未显示，请在 Codex 的 MCP 设置中重启 agentatlas，或保存工作后重启客户端。')
+  if (entry) console.log('请关闭旧面板 → 在 Codex 设置中重启 agentatlas MCP → 重新打开。确认面板顶部显示 v' + version + '。')
+  else console.log('若暂未显示，请在 Codex 的 MCP 设置中重启 agentatlas，或保存工作后重启客户端。')
 }
 main().catch(e => { console.error(e.message); process.exitCode = 1 })

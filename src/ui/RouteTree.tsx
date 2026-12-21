@@ -7,6 +7,8 @@ import { brief } from '../core/types.ts'
 import type { Stage } from '../core/exploration.ts'
 import type { Reference } from '../core/directionFacts.ts'
 import { suiteCheck } from '../core/solutionEvidence.ts'
+import { actionOnly, laterChoice, notesOnly, readingLines, readingsByTopic, relatedOutcome, streamOf, type Reading } from '../core/topicReadings.ts'
+import { Findings, ReadingLines } from './TopicReading.tsx'
 import type { RouteProps } from './Directions.tsx'
 import { Blank, shortDate } from './shared.tsx'
 
@@ -14,6 +16,7 @@ export interface RoutePosition { all?: boolean; auto?: boolean; raw?: boolean; s
 interface Props {
   map: RouteMap
   term: string
+  clearSearch: () => void
   position: RoutePosition
   move: (next: RoutePosition) => void
   inspect: RouteProps['inspect']
@@ -96,11 +99,14 @@ function Connections({ nodes, folded, selected }: {
   </svg>
 }
 
-function Details({ node, trail, inspect, single, close, locate }: {
+function Details({ node, trail, inspect, single, close, locate, reading, summary, pick }: {
   node: RouteNode; trail: string[]; inspect: Props['inspect']; single: Props['single']; close: () => void; locate: () => void
+  reading?:Reading; summary?:()=>void; pick:(id:string)=>void
 }) {
   const d = node.detail!
   const [lead, ...more] = d.evidence
+  const related = relatedOutcome(reading,node.id,lead?.source,d.finding)
+  const later = (!d.finding || d.findingLabel==='预期') && !d.decision && laterChoice(reading,node.id,lead?.source,node.title,d.why)
   const normalize = (s?:string) => s?.replace(/[\s。；.!?？！,，:：]+/g,'')
   const choiceQuoted = d.decision && normalize(d.decision) === normalize(lead?.text)
   const annotation = (label: string, value: string, ref?:Reference) => {
@@ -126,10 +132,17 @@ function Details({ node, trail, inspect, single, close, locate }: {
       {d.why && annotation(d.whyLabel || '为什么试', d.why, d.whySource)}
       {lead && <><dt>{choiceQuoted ? '取舍依据' : !node.taskId || lead.quote ? '当时原话' : '原始依据'}</dt><dd className="route-citations">{cite(lead, true)}</dd></>}
       {d.finding && normalize(d.finding) !== normalize(d.decision) && normalize(d.finding) !== normalize(lead?.text) && annotation(d.findingLabel || '实际发现', d.finding, d.findingSource)}
-      {!choiceQuoted && d.decision && annotation('最终取舍', d.decision)}
+      {!choiceQuoted && d.decision && annotation('最终取舍', d.decision,d.decisionSource)}
+      {related && annotation(related.label,related.text,related.source)}
+      {later && <><dt>同主题后续</dt><dd className="route-citations">
+        <button onClick={()=>pick(later.method)}>{later.label} · {later.text}<ChevronRight size={14}/></button>
+      </dd></>}
+      {reading?.approach?.method===node.id && reading.boundary && reading.boundary.text!==d.why &&
+        annotation(reading.boundary.label==='用户反馈'?'后续反馈':reading.boundary.label,reading.boundary.text,reading.boundary.source)}
     </dl>
     <footer>
       <span className="route-source"><Mark state={d.state}/>{routeStates[d.state]} · {node.taskId ? '自动归纳' : '本地复盘 · 引文已匹配'}</span>
+      {summary && <button onClick={summary}>查看主题小结<ChevronRight size={13}/></button>}
       {node.taskId && <button onClick={() => single(node.taskId!, node.id)}>在单任务中查看<ExternalLink size={13}/></button>}
     </footer>
     {!!more.length && <details className="route-citations"><summary>更多依据 · {more.length}</summary>
@@ -148,10 +161,14 @@ function pathTo(roots: RouteNode[], id?: string): RouteNode[] {
   return []
 }
 
-function synopsis(node: RouteNode, inner: boolean) {
+function synopsis(node: RouteNode, inner: boolean, reading?:Reading) {
   const d = node.detail!
   const value = finding(node)
   const status = routeStates[d.state]
+  const related = relatedOutcome(reading,node.id,d.evidence[0]?.source,d.finding)
+  const later = !d.decision && !d.finding && laterChoice(reading,node.id,d.evidence[0]?.source,node.title,d.why)
+  if (!inner && later) return status+' · 后来'+later.label.replace(/^已/,'')+' '+brief(later.text,40)
+  if (!inner && related && !d.finding) return related.label+' · '+brief(related.text,55)
   let text = d.finding || d.decision ? value : d.why && d.why !== node.title ? d.why : ''
   if (text && node.taskId && node.title.length >= 4 && text.includes(node.title)) {
     const tail = text.slice(text.indexOf(node.title)+node.title.length).replace(/^[:：，,\s」”]+/,'')
@@ -164,17 +181,20 @@ function synopsis(node: RouteNode, inner: boolean) {
     return version && text.includes(version) ? version + ' · ' + status : status
   }
   const tag = d.finding === value && ['预期','作用','改动前'].includes(d.findingLabel || '') ? d.findingLabel :
+    d.state==='confirmed' && !d.finding && d.decision && actionOnly(d.decision)!==d.decision ? '目的' :
     !d.finding && !d.decision && d.whyLabel === '任务目标' ? '目标' : showStatus ? status : ''
   return (tag ? tag + ' · ' : '') + brief(text, 46)
 }
 
-function StageBranch({ node, stage, latest, index, attrs, active, pick, inspect }: {
+function StageBranch({ node, stage, latest, index, attrs, active, pick, inspect, reading, summary }: {
   node:RouteNode; stage:Stage; latest:boolean; index:number; attrs:{'data-branch':string; className:string}
   active:boolean; pick:()=>void; inspect:Props['inspect']
+  reading?:Reading; summary:()=>void
 }) {
   const d = node.detail!
   const r = stage.progress
   const result = stage.result
+  const later = !result && d.state==='planned' && laterChoice(reading,node.id,d.evidence[0]?.source,node.title,d.why)
   const stale = r && /改后待验证|回退待验证/.test(r.state)
   const comparison = r?.baseline && result?.source?.id === r.impact?.source.id
   const checks = [...(r?.checks || [])]
@@ -196,6 +216,9 @@ function StageBranch({ node, stage, latest, index, attrs, active, pick, inspect 
       {stage.time && <time>{shortDate(stage.time)}</time>}
       {node.side && <span className="stage-side" title={node.side}>侧聊 · {brief(node.side,20)}</span>}
       <span className="stage-state"><Mark state={status === r?.state ? 'retest' : d.state}/>{status}</span>
+      {reading && <button className="stage-topic" onClick={summary} title={'查看主题小结：'+reading.title}>
+        {brief(reading.title,15)} · 小结<ChevronRight size={13}/>
+      </button>}
     </div>
     <div className="stage-body">
       <span className="stage-label">{d.whyLabel === '为什么试' || d.whyLabel === '采用理由' ? '动机' :
@@ -207,16 +230,22 @@ function StageBranch({ node, stage, latest, index, attrs, active, pick, inspect 
           onClick={pick} title="查看方案和原始依据">
         <strong>{node.title}</strong>
       </button>
-      <span className="stage-label">{label || '进度'}</span>
+      <span className="stage-label">{label || (later?'同主题后续':'进度')}</span>
       {result ? result.source ?
         <button className={'stage-result' + (comparison ? ' recent-comparison' : '')} title={'回查依据 · ' + result.text}
           onClick={() => inspect(result.source!)}>{content}</button> : <span className="stage-result">{content}</span> :
+        later ? <button className="stage-result" title="查看主题小结" onClick={summary}>{later.label} · {later.text}<ChevronRight size={14}/></button> :
         <span className="stage-gap">{stale ? '最近修改尚待复测' : d.state === 'planned' ? '等待实际尝试' :
           d.state === 'unselected' ? '未进入实施' : d.state === 'retest' ? '已修改，待复验' :
           r?.tone === 'red' ? '检查未通过' : '效果待验证'}</span>}
-      {stage.followUp && <><span className="stage-label">同主题</span>
-        <button className="stage-result" title="核对这一主题后续报告的整体结果" onClick={()=>inspect(stage.followUp!.source)}>
+      {stage.followUp && <><span className="stage-label">{stage.followUp.label || '同主题'}</span>
+        <button className="stage-result" title="核对这一主题的整体结果" onClick={()=>inspect(stage.followUp!.source)}>
           <span>{stage.followUp.text}</span><ArrowUpRight size={13}/>
+        </button></>}
+      {reading?.approach?.method===node.id && reading.boundary?.label==='用户反馈' && reading.boundary.text!==stage.problem && <>
+        <span className="stage-label">反馈</span>
+        <button className="stage-feedback" title="查看这个问题的做法、结果与反馈" onClick={summary}>
+          {reading.boundary.text}<ChevronRight size={14}/>
         </button></>}
       {next && <button className="stage-next" onClick={() => inspect(next.source)}>待确认 · {brief(next.text,65)}<ArrowUpRight size={12}/></button>}
       {r?.baseline && comparison && <button className="stage-baseline" onClick={() => inspect(r.baseline!)}>基线<ArrowUpRight size={12}/></button>}
@@ -231,18 +260,27 @@ function StageBranch({ node, stage, latest, index, attrs, active, pick, inspect 
   </section>
 }
 
-export function RouteTree({ map, term, position, move, inspect, single, reviewAvailable, conversation }: Props) {
+export function RouteTree({ map, term, clearSearch, position, move, inspect, single, reviewAvailable, conversation }: Props) {
   const surface = useRef<HTMLDivElement>(null)
   const pane = useRef<HTMLDivElement>(null)
   const [held, hold] = useState(false)
   const [seen, acknowledge] = useState('')
   const outcome = position.outcome || 'all'
-  const roots = useMemo(() => filterRoutes(map.roots, term, outcome), [map.roots, term, outcome])
+  const summaries = useMemo(()=>readingsByTopic(map.readings),[map.readings])
+  const roots = useMemo(() => {
+    const matches = filterRoutes(map.roots,term,outcome)
+    if (!term || outcome!=='all') return matches
+    const ids = new Set(matches.map(n=>n.id))
+    const extra = map.roots.filter(n=>!ids.has(n.id) && summaries.get(n.id)?.some(r=>
+      readingLines(r).some(p=>p.text.toLowerCase().includes(term))))
+    return matches.concat(extra)
+  }, [map.roots, term, outcome,summaries])
   const full = useMemo(() => flattenRoutes(map.roots), [map.roots])
   const items = useMemo(() => flattenRoutes(roots).filter(n => n.detail), [roots])
   const matches = items.filter(n => inOutcome(n, outcome))
   const folded = term ? empty : position.folded || empty
-  const selected = items.find(n => n.id === position.selected)
+  const selected = items.find(n => n.id === position.selected) ||
+    roots.find(n=>n.id===position.selected && outcome==='all' && summaries.has(n.id))
   const path = pathTo(roots, selected?.id)
   const collapsed = roots.every(n => folded.has(n.id))
   const browsing = !!term || outcome !== 'all'
@@ -278,7 +316,16 @@ export function RouteTree({ map, term, position, move, inspect, single, reviewAv
   const pick = (id?: string) => {
     pause()
     const next = new Set(position.folded)
-    if (id) pathTo(roots, id).forEach(p => next.delete(p.id))
+    // The selected topic can cite a solution outside the search results.
+    // Reveal the full path instead of closing the only visible detail.
+    if (id) {
+      let trail = pathTo(roots,id)
+      if (term && !trail.length) {
+        trail = pathTo(map.roots,id)
+        if (trail.length) clearSearch()
+      }
+      trail.forEach(p => next.delete(p.id))
+    }
     move({ ...position, selected: id || null, folded: next })
   }
   const filter = (value: Outcome) => {
@@ -320,11 +367,21 @@ export function RouteTree({ map, term, position, move, inspect, single, reviewAv
       aside.scrollIntoView({ block: aside.offsetHeight > box.clientHeight ? 'start' : 'nearest' })
     }
   }, [position.selected, selected?.id, term, outcome])
-  const detail = selected && !path.slice(0,-1).some(n => folded.has(n.id)) &&
-    <Details key={selected.id} node={selected} trail={path.slice(0,-1).map(n => brief(n.title, 34))}
-      inspect={inspect} single={single} close={() => { pick(); requestAnimationFrame(() => scroll(selected.id)) }}
-      locate={() => scroll(selected.id,true)}/>
-  function render(n: RouteNode, level: number, parent?: string) {
+  const selectedReadings = path.length && outcome==='all' ? summaries.get(path[0].id) : undefined
+  const source = selected?.detail?.evidence[0]?.source
+  const reading = source && selectedReadings?.find(r=>r.stream===streamOf(source))
+  const detail = selected && !path.slice(0,-1).some(n => folded.has(n.id)) && (selected.detail ?
+    <Details key={selected.id} node={selected} trail={path.slice(0,-1).map(n => brief(n.title, 34))} reading={reading}
+      summary={reading && path.length>1 ? ()=>pick(path[0].id) : undefined}
+      inspect={inspect} single={single} pick={pick} close={() => { pick(); requestAnimationFrame(() => scroll(selected.id)) }}
+      locate={() => scroll(selected.id,true)}/> :
+    <aside className="route-detail reading-detail" aria-label="主题小结">
+      <header><strong>{selected.title}</strong>主题小结
+        <button className="icon small" aria-label="收起主题小结" onClick={()=>pick()}><X/></button>
+      </header>
+      {selectedReadings?.map(r=><ReadingLines key={r.stream} reading={r} inspect={inspect} method={id=>pick(id)}/>)}
+    </aside>)
+  function render(n: RouteNode, level: number, parent?: string, root=n) {
     const d = n.detail
     const expanded = !folded.has(n.id)
     const active = selected === n
@@ -335,6 +392,9 @@ export function RouteTree({ map, term, position, move, inspect, single, reviewAv
     const age = ages.get(n.id)
     const index = stages.findIndex(s => s.id === n.id)
     const stage = stages[index]
+    const ref = d?.evidence[0]?.source
+    const context = ref && outcome==='all' ? summaries.get(root.id)?.find(r=>r.stream===streamOf(ref)) : undefined
+    const canRead = !d && level===1 && summaries.has(n.id) && outcome==='all'
     const attrs = { 'data-branch': n.id, 'data-up': parent, 'data-age':age, className: path.includes(n) ? 'in-path' : '' }
     const members = n.members?.map(m => (m.side ? '侧聊 · ' : '') + m.title)
     const caption = members && members.length > 1 ? members.length + ' 轮归并' : n.caption
@@ -344,26 +404,40 @@ export function RouteTree({ map, term, position, move, inspect, single, reviewAv
         (active ? ' chosen' : d && !inOutcome(n, outcome) ? ' context' : '')}>
         {d ? <>
           {stage ? <StageBranch node={n} stage={stage} latest={n.id === stamp} index={index+1} active={active}
+            reading={root.detail ? undefined : context} summary={()=>pick(root.id)}
             attrs={{...attrs,className: 'stage-line ' + attrs.className}} pick={() => pick(active ? undefined : n.id)} inspect={inspect}/> :
             <button className="branch-option" aria-pressed={active} aria-label={status}
               onClick={() => pick(active ? undefined : n.id)} title={status}>
               <strong {...attrs}>{n.title}</strong>
-              <span className="route-outcome"><Mark state={d.state}/><span>{n.side && <small className="side-tag" title={n.side}>侧聊</small>}{synopsis(n, branch)}</span></span>
+              <span className="route-outcome"><Mark state={d.state}/><span>
+                {n.side && <small className="side-tag" title={n.side}>侧聊</small>}{synopsis(n,branch,context)}
+                {context?.approach?.method===n.id && context.boundary?.label==='用户反馈' &&
+                  <span className="route-feedback">后续反馈 · {brief(context.boundary.text,56)}</span>}
+              </span></span>
             </button>}
           {group && !term && <button className="route-toggle" title={action} aria-label={action} aria-expanded={expanded}
             onClick={() => toggle(n.id)}><Chevron size={14}/></button>}
+        </> : canRead ? <>
+          <button className="route-group readable" aria-label={'查看主题：'+n.title} title={'查看主题小结\n'+(members?.join('\n')||n.goal||n.title)}
+            aria-pressed={active} onClick={()=>pick(active ? undefined : n.id)}>
+            <span {...attrs}><strong>{n.title}</strong><small>{caption ? caption+' · ' : ''}小结<ChevronRight size={12}/></small></span>
+          </button>
+          {!term && <button className="route-toggle" title={action} aria-label={action} aria-expanded={expanded}
+            onClick={()=>toggle(n.id)}><Chevron size={14}/></button>}
         </> : <button className="route-group" title={members?.join('\n') || n.goal || n.title} aria-label={action} aria-expanded={expanded}
           disabled={!!term} onClick={() => toggle(n.id)}>
           <span {...attrs}><strong>{n.title}</strong>{caption && <small>{caption}</small>}</span>
           {!term && <Chevron size={14}/>}
         </button>}
       </div>
-      {branch && <ul>{n.children.map(c => render(c, level + 1, n.id))}</ul>}
+      {branch && <ul>{n.children.map(c => render(c, level + 1, n.id, root))}</ul>}
       {active && detail}
     </li>
   }
-  const pending = !browsing && !map.count && (map.missing.find(m => m.current) || map.missing.at(-1))
-  const otherRequests = map.missing.filter(q => !q.group).length
+  const notes = outcome==='all' ? notesOnly(map.readings,map.missing.map(m=>m.id)).filter(r=>
+    !term || [r.title,...readingLines(r).map(p=>p.text)].some(t=>t.toLowerCase().includes(term))) : []
+  const pending = !browsing && !notes.length && !map.count && (map.missing.find(m => m.current) || map.missing.at(-1))
+  const otherRequests = map.missing.filter(q => !q.group && !notes.some(r=>r.id==='goal/'+q.id)).length
   const fresh = held && !!stamp && revision !== seen
   const locate = () => {
     if (!latest) return
@@ -401,7 +475,11 @@ export function RouteTree({ map, term, position, move, inspect, single, reviewAv
           <LocateFixed size={16}/><span>{fresh ? '有新进展' : '最新路线'}</span>
         </button>}
         {roots.length > 1 && <label className="route-jump" title="定位分支"><ListTree size={16}/><span>定位分支</span>
-          <select aria-label="定位分支" value="" onChange={e => jump(e.target.value)}>
+          <select aria-label="定位分支" value="" onChange={e => {
+            const id=e.target.value
+            if (outcome==='all' && summaries.has(id)) pick(id)
+            else jump(id)
+          }}>
             <option value="">定位分支</option>
             {roots.map((r,i) => <option value={r.id} key={r.id}>{i + 1}. {brief(r.title, 44)}</option>)}
           </select>
@@ -434,9 +512,10 @@ export function RouteTree({ map, term, position, move, inspect, single, reviewAv
               {pending.statement && <button onClick={() => inspect(pending.statement!.source)}>{pending.statement.label} · {pending.statement.text}<ArrowUpRight size={13}/></button>}
             </li>}
           </ul>
-        </div> : <Blank icon={term ? Search : GitFork} title={term || outcome !== 'all' ? '没有匹配的技术路线' : '还没有可识别的技术路线'}
+        </div> : !notes.length && <Blank icon={term ? Search : GitFork} title={term || outcome !== 'all' ? '没有匹配的技术路线' : '还没有可识别的技术路线'}
           hint={outcome !== 'all' ? '请选择其他取舍状态，或切回全部路线。' : term ? '试试方案名、结果、取舍或源码文件名。' :
             '记录里出现具体做法或可核对的代码改动后，会在这里生成分支。'}/>}
+        {!!notes.length && <Findings notes={notes} conversation={conversation} inspect={inspect}/>}
         {!browsing && (otherRequests > 0 || latest) && <div className="route-foot">
           {!!otherRequests && <button onClick={conversation}>在对话树查看其余 {otherRequests} 个请求<ChevronRight size={14}/></button>}
           {latest && <button onClick={locate} aria-label="定位进展分支">查看最新依据<ArrowUpRight size={13}/></button>}

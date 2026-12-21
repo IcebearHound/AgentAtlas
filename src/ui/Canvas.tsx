@@ -35,10 +35,10 @@ interface CanvasProps {
   size: Bounds; items: Box[]; focus?: string; identity: string
   children: (items: Box[], z: number, visible: (item: Box) => boolean) => ReactNode
   minimap?: boolean; top?: number; bottom?: number; className?: string; onCanvasClick?: () => void
-  gutter?: number; fitAll?: boolean
+  gutter?: number; fitAll?: boolean; initialMin?: number
   memory?: ViewMemory
 }
-export function Canvas({ size, items, focus, identity, children, minimap = true, top = 52, bottom = 65, gutter = 62, fitAll = false, className = '', onCanvasClick, memory }: CanvasProps) {
+export function Canvas({ size, items, focus, identity, children, minimap = true, top = 52, bottom = 65, gutter = 62, fitAll = false, initialMin, className = '', onCanvasClick, memory }: CanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const [manual, setManual] = useState<Camera | null>(null)
   const [mouse, setMouse] = useState<'pan' | 'select'>('select')
@@ -49,7 +49,7 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
   const rect = useMemo(() => bounds(itemsWithOffset), [itemsWithOffset])
   const { width, height } = size
   const fit = (initial: boolean) => {
-    const min = initial && !fitAll ? (width < 600 ? .72 : .81) : 0.0001
+    const min = initial && !fitAll ? initialMin ?? (width < 600 ? .72 : .81) : 0.0001
     const z = clamp(Math.min((width - gutter) / rect.width, (height - top - bottom) / rect.height), min, 1.16)
     const target = initial && (rect.width * z > width - gutter || rect.height * z > height - top - bottom) ? itemsWithOffset.find(b => b.id === focus) : undefined
     const centered = (start: number, length: number, available: number, point?: number) => {

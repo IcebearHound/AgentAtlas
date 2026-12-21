@@ -9,7 +9,7 @@ import { chromium, expect } from '@playwright/test'
 import { unzipSync } from 'fflate'
 import { browserChannel } from './browser.ts'
 import { cmd, encode, message, row, trace } from '../tests/fixtures.ts'
-import { PANEL_TOOL, PANEL_URI, READ_TOOL, PACKET_KEY } from '../src/core/panel.ts'
+import { PANEL_TOOL, PANEL_URI, panelUri, READ_TOOL, PACKET_KEY, BUILD_KEY } from '../src/core/panel.ts'
 
 // A real local Codex app-server with an empty profile. No account, chat messages,
 // user history, hooks, or inference requests are needed to exercise an entrypoint.
@@ -77,7 +77,8 @@ try {
   const tool = service.tools[PANEL_TOOL]
   assert.equal(tool.title, 'AgentAtlas')
   assert.equal(tool.annotations.readOnlyHint,true)
-  assert.equal(tool._meta.ui.resourceUri, PANEL_URI)
+  assert.equal(tool._meta.ui.resourceUri, panelUri(version))
+  assert.ok(tool._meta.ui.resourceUri.includes(version))
   assert.deepEqual(tool._meta['openai/ui'].entrypoints, [{type:'thread'}])
   assert.deepEqual(tool._meta.ui.entrypoints, [{type:'thread'}])
   assert.deepEqual(service.tools[READ_TOOL]._meta.ui.visibility, ['app'])
@@ -89,6 +90,9 @@ try {
   assert.equal(contents[0].mimeType,'text/html;profile=mcp-app')
   assert.deepEqual(contents[0]._meta.ui.csp.connectDomains,[])
   assert.ok(contents[0].text.includes('<title>AgentAtlas</title>'))
+  const legacy = await rpc('mcpServer/resource/read',{...selector,uri:PANEL_URI})
+  assert.equal(legacy.contents[0].uri,PANEL_URI)
+  assert.ok(legacy.contents[0].text===contents[0].text)
   console.log('PASS: installed in isolated CODEX_HOME, Codex discovered one AgentAtlas thread entry, invoked {} and loaded its UI.')
   const current = join(logs,'rollout-' + thread.id + '.jsonl')
   await writeFile(join(logs,'rollout-sibling.jsonl'),encode(trace('sibling',cwd)))
@@ -98,6 +102,7 @@ try {
   const read = async request => {
     const result = await call(READ_TOOL,{request})
     assert.deepEqual(result.content,[])
+    assert.equal(result._meta[BUILD_KEY],version)
     assert.equal(result.structuredContent,undefined)
     assert.ok(!result.isError)
     return result
@@ -126,10 +131,14 @@ try {
     network.push(r.url())
     return route.abort()
   })
+  // Emulate an older UI still open after an upgrade, then the refreshed
+  // version. The actual server's build marker is checked by read() above.
+  let updatedBuild = '99.0.0'
   await page.exposeFunction('panelRead',async (tool,args) => {
     assert.equal(tool, READ_TOOL)
     const result = await read(args.request)
     if (result._meta[PACKET_KEY].gzip) compressed = true
+    if (updatedBuild) result._meta[BUILD_KEY]=updatedBuild
     return result
   })
   await page.goto(host)
@@ -165,6 +174,8 @@ try {
   }
   try {
     await expect(p.getByText('正在等待本对话的记录')).toBeVisible()
+    await expect(p.locator('.build-notice')).toContainText('本机已安装 '+updatedBuild)
+    updatedBuild = undefined
     await expect(p.locator('body')).not.toContainText('不要自动打开的同目录会话')
     const events=trace(thread.id,cwd)
     await writeFile(current, encode(events.slice(0,1)))
@@ -180,6 +191,8 @@ try {
     await rm(sideFile)
     await expect(p.getByTestId('switch')).toHaveText('本轮缓存诊断',{timeout:15000})
     await expect(p.locator('.thread-match')).toHaveText('本对话')
+    await expect(p.locator('.panel-build')).toHaveText('v'+version)
+    await expect(p.locator('.build-notice')).toHaveCount(0)
     await expect(p.getByText('本对话还没有可展示的事件')).toBeVisible()
     await appendFile(current, encode(events.slice(1,5)))
     await expect(p.locator('.route-wait')).toContainText('修复缓存可见性',{timeout:8000})

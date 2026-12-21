@@ -9,6 +9,7 @@ import type { Direction, DirectionMap } from './directions.ts'
 import { safe } from './report.ts'
 import { brief } from './types.ts'
 import { progressFor, type Progress } from './progress.ts'
+import { notesOnly, readingLines, readingsByTopic, topicReadings, type Reading } from './topicReadings.ts'
 
 export const routeStates = { ...stateLabel, unresolved: '待解决' }
 export type RouteState = State | 'unresolved'
@@ -22,6 +23,7 @@ export interface RouteDecision {
   findingLabel?: string
   findingSource?: Reference
   decision?: string
+  decisionSource?: Reference
   code?: { version: string; commit: string; file: string }
   evidence: Citation[]
 }
@@ -59,6 +61,7 @@ export interface RouteMap {
   end?: number
   latest?: string
   stages: Stage[]
+  readings: Reading[]
   originalTopics: number
   recent?: Progress
 }
@@ -101,7 +104,7 @@ function automatic(s: Solution, taskId: string, side?: string): RouteNode {
   return { id: s.id, title: s.title, taskId, side, event, children: [], detail: {
     state: s.state, why: describe(why?.proof), whyLabel:why?.label, whySource:why?.proof.source,
     finding: describe(result?.proof), findingLabel:result?.label, findingSource:result?.proof.source,
-    decision: describe(s.decision), evidence,
+    decision: describe(s.decision), decisionSource:s.decision?.source, evidence,
   } }
 }
 
@@ -134,7 +137,7 @@ export function buildRouteMap(map: DirectionMap, title: string, review?: RouteRe
   const roots = [...(review?.roots || [])]
   const reviewed = flattenRoutes(roots).filter(n => n.detail).length
   const result: RouteMap = { title: review?.title || title, subtitle: review?.subtitle, roots,
-    reviewed, count: reviewed, focus: review?.focus, missing: [], stages:[],originalTopics:0,recent: progressFor(map) }
+    reviewed, count: reviewed, focus: review?.focus, missing: [], stages:[],readings:[],originalTopics:0,recent: progressFor(map) }
   const lastRoot = new Map<string,string>()
   const history = new Map<string,Direction[]>()
   for (const goal of map.goals) {
@@ -210,7 +213,8 @@ export function buildRouteMap(map: DirectionMap, title: string, review?: RouteRe
   }
   result.originalTopics = roots.length
   if (encoder) result.roots = mergeTopics(roots, encoder, result.missing)
-  result.stages = exploration(map, result.roots, result.recent)
+  result.readings = topicReadings(map,result.roots,review,!!encoder)
+  result.stages = exploration(map, result.roots, result.recent,3,result.readings)
   result.latest = result.stages.at(-1)?.id
   return result
 }
@@ -223,7 +227,9 @@ export function taskTrees(map: DirectionMap, encoder?: TopicEncoder) {
   const methods = new Map(trees.flatMap(t => t.routes.map(s => [s.id,s] as const)))
   const lookup = new Map(map.goals.map(g => [g.id,g]))
   const projected = buildRouteMap(map, map.top, undefined, encoder, new Map(trees.map(t => [t.task.id,t])))
+  const summaries = readingsByTopic(projected.readings)
   if (!encoder) {
+    for (const t of trees) t.readings = summaries.get('task/'+t.task.id) || []
     const latest = trees.find(t => t.routes.some(r=>r.id===projected.latest))
     if (latest) latest.latest = true
     return trees
@@ -233,11 +239,14 @@ export function taskTrees(map: DirectionMap, encoder?: TopicEncoder) {
     const routes = flattenRoutes([root]).flatMap(n => methods.get(n.id) || [])
     if (!goal || !routes.length) return []
     const adopted = routes.filter(isAdopted)
-    const focus = routes.find(r => r.id === projected.latest) || adopted.at(-1) || routes.at(-1)
+    const readings = summaries.get(root.id) || []
+    const recent = projected.stages.findLast(s=>routes.some(n=>n.id===s.id))
+    const focus = routes.find(r => r.id === recent?.id) ||
+      routes.find(r=>readings.length===1 && readings[0].approach?.method===r.id) || adopted.at(-1) || routes.at(-1)
     const section = root.id.startsWith('area/')
     const task = section || root.members?.length || root.title !== goalName(goal.title,goal.request?.text)
       ? { ...goal, id:root.id, title:root.title, side:root.side, request:section ? root.request : goal.request } : goal
-    return [{ task, routes, adopted, focus, latest:focus?.id === projected.latest }]
+    return [{ task, routes, adopted, focus, latest:focus?.id === projected.latest, readings }]
   })
 }
 
@@ -286,7 +295,7 @@ export function routeReport(map: RouteMap, scope: string) {
     for (const [i,s] of map.stages.entries()) {
       lines.push((i+1)+'. **'+safe(s.topic)+'** · '+safe(s.problem), '   - 尝试：'+safe(s.method))
       if (s.result) lines.push('   - '+s.result.label+'：'+safe(s.result.text))
-      if (s.followUp) lines.push('   - 同主题后续观察：'+safe(s.followUp.text)+'（'+safe(s.followUp.source.id)+'）')
+      if (s.followUp) lines.push('   - '+(s.followUp.label||'同主题后续观察')+'：'+safe(s.followUp.text)+'（'+safe(s.followUp.source.id)+'）')
     }
     lines.push('')
   }
@@ -321,7 +330,23 @@ export function routeReport(map: RouteMap, scope: string) {
     }
     node.children.forEach(n => visit(n, indent + '  '))
   }
-  map.roots.forEach(n => visit(n))
-  if (map.missing.length) lines.push('', '## 仅有上下文的请求（保留在对话树）', '', ...map.missing.map(g => '- ' + safe(g.title)))
+  const summaries = readingsByTopic(map.readings)
+  for (const root of map.roots) {
+    visit(root)
+    for (const r of summaries.get(root.id) || []) {
+      lines.push('  - **主题小结**'+(r.side?' · 侧聊：'+safe(r.side):''))
+      for (const p of readingLines(r)) lines.push('    - '+p.label+'：'+safe(p.text)+'（'+safe(p.source.id)+'）')
+    }
+  }
+  const notes = notesOnly(map.readings,map.missing.map(m=>m.id))
+  if (notes.length) {
+    lines.push('', '## 已有发现（未提取到独立方案）', '')
+    for (const n of notes) {
+      lines.push('- **'+safe(n.title)+'**')
+      for (const p of readingLines(n)) lines.push('  - '+p.label+'：'+safe(p.text)+'（'+safe(p.source.id)+'）')
+    }
+  }
+  const remaining = map.missing.filter(m=>!m.group && !notes.some(n=>n.id==='goal/'+m.id))
+  if (remaining.length) lines.push('', '## 仅有上下文的请求（保留在对话树）', '', ...remaining.map(g => '- ' + safe(g.title)))
   return lines.join('\n')
 }

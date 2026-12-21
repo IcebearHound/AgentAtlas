@@ -1,4 +1,4 @@
-import { prose, sentences } from './directionText.ts'
+import { answerLines, prose, sentences } from './directionText.ts'
 
 // Public solution descriptions are data, not commands. A feasibility matrix,
 // tool dump, checklist or an example inside a code fence is not a decision.
@@ -66,9 +66,16 @@ export const rejected = /(?:放弃|排除|淘汰|未采用|不采用|不选|舍�
 export const chosen = /(?:最终(?:决定)?(?:选(?:择|定|用)?|用|采用|保留|确定)|决定(?:采|选)?用|选定|已(?:经)?(?:采用|选用|选择|选定|落地)|采用(?:了|该|这|此)|选用(?:了|该|这|此)|选择了|^(?:采用|选用|保留$|是$)|\b(?:chose|picked|selected|adopted|settled on|went with|decided (?:on|to use)|final choice|chosen|kept|accepted)\b)/i
 const negated = /(?:(?:尚未|未曾|不(?:能|会|要|再|是|打算|准备)?|没有|还没|并未|无需|避免|不能算)(?:被|算作|决定|直接|马上|最终|真正|已)?(?:选择|放弃|排除|选定|采用|选用|回滚|回退)|\b(?:never|not|didn['’]t|don['’]t) (?:yet )?(?:adopt|choose|select|reject|abandon|picked|revert|drop)\b)/i
 export type Resolution = 'adopted' | 'discarded' | 'limited' | 'replaced' | 'planned' | 'reverted'
+export type State = Resolution | 'confirmed' | 'tried' | 'failed' | 'passed' | 'retest' | 'selected' | 'unselected' | 'patch'
+export const stateLabel: Record<State, string> = {
+  adopted: '已采用', confirmed: '已落地', selected: '已选定', discarded: '已放弃', limited: '仅作辅助', replaced: '已转向',
+  reverted: '已回退', planned: '仅提出', tried: '已尝试', failed: '未通过', passed: '检查通过', retest: '待复验', unselected: '未选用', patch: '有补丁',
+}
 export function resolution(text: string, decisionCell = false): Resolution | undefined {
   if (!decisionCell && /(?:哪(?:条|个|种|些|一条)|为何|为什么|是否|怎么判断|如何|判断.{0,12}是否|what (?:was|to)|which |whether )/i.test(text)) return
   if (conditional.test(text) || negated.test(text) && !/(?:不采用|没有采用)/.test(text)) return
+  // An exclusion rule for inputs is not a decision to abandon the active method.
+  if (!decisionCell && /(?:只|仅|默认|自动|用于|先|需要)排除/.test(text) && !/放弃|淘汰|弃用/.test(text)) return
   if (/(?:不会|不建议|不能|尚未|还没|不要|请勿|考虑|打算|准备|计划|建议|是否|能否|避免).{0,8}(?:选择|放弃|采用|选用|已落地)|\b(?:might|should|could|would|will|planning to|do not) (?:choose|adopt|drop|use|reject)\b/i.test(text)) return
   if (/^(?:已|决定|最终)?放弃/.test(text)) return 'discarded'
   if (/(?:只|仅)(?:用[于做来]|作[为]?|保留|作为)|保留(?:作|为)|不作(?:为)?主|仅限|\b(?:only (?:used |kept )?(?:for|as)|kept as (?:a )?(?:fallback|backup))\b/i.test(text)) return 'limited'
@@ -88,7 +95,7 @@ export function isMethod(title: string) {
     !/^(?:图例|颜色说明|状态说明|待验证|尚未尝试|未解决|已解决|未决定|效果|解释|失败原因|采用依据|未定案|执行证据|原始依据|legend)$/i.test(title)
 }
 export function publicLines(text: string) {
-  const lines = stripCode(text).split('\n').filter(line =>
+  const lines = answerLines(stripCode(text)).filter(line =>
     !/^\s*(?:[|>]|[-*]?\s*\[(?:x| )\]|-{2,}\s*\|)/i.test(line) && !/\|.*\|/.test(line) &&
     // Keep explicit decisions like “- 已采用：事件订阅”. A color-key
     // entry such as “- 🔴 已放弃：展示失败原因” is only a legend.
@@ -166,7 +173,7 @@ export function compared(line: string) {
 const lead = /^(?:(?:所以|因此|于是|随后|另外|接着|但是|然而|之后|后来|然后|这次|现在|我这边|这一步|接下来|第一步|接下来再|so |instead |then |however )[,，:：\s]*)?(?:(?:我们?|I |we |I['’]ll |we['’]ll )(?:已经|也|再|又|就|还|先后|还会|会|将|准备|打算|正在|决定|have |will |also |am |are )?)?/i
 const head: [Attempt['kind'],RegExp][] = [
   ['choose', /^(?:最终(?:决定)?(?:选择|采用|选用|选定|保留|使用|方案|用|选)|最后(?:选择|采用|选用|保留|用)|决定(?:采|选)?用|已(?:经)?(?:采用|选定|选择|选用)|选定|采用了?|选择了?|选用了?|(?:finally |ultimately )?(?:chose|adopted|picked|selected|settled on|went with|decided (?:on|to use)|final choice:))[\s:：]*(.+)/i],
-  ['switch', /^(?:(?:再|又|转而|转为|决定|随后|后续|也)?(?:转向|改用|改走|改试|切换到|换成|换用|改为|转而(?:使用|试用|尝试|用)?|改成)|switched to |switching to |moved to |pivoted to |instead (?:use|try) )\s*(.+)/i],
+  ['switch', /^(?:(?:再|又|转而|转为|决定|随后|后续|也|已(?:经)?)?(?:转向|改用|改走|改试|切换到|换成|换用|改为|转而(?:使用|试用|尝试|用)?|改成)了?|switched to |switching to |moved to |pivoted to |instead (?:use|try) )\s*(.+)/i],
   ['refine', /^(?:(?:进一步|继续)?(?:改进为|细化为|优化为|改良为|扩展为|修正为|改进方案[：:]|改进版[：:])|refined (?:it )?(?:to |with )|extended (?:it )?with )\s*(.+)/i],
   ['try', /^(?:(?:最初|一开始|起初|最早|首先|先|优先|再|之前|曾经|也|又|还|同时)?(?:尝试(?:过|了)?|试过|试了|试用(?:了)?|试着|试(?:一下)?(?!验)|测试了|实验了|评估了|验证了)|(?:最初|一开始|起初|首先|先|原先|原来)(?:采用|使用|用了?|选择了?|走|做了?)|(?:(?:initially|first|also|next|originally) )?(?:tried|tested|evaluated|started with|experimented with|prototyped|try|used) )\s*(.+)/i],
   ['offer', /^(?:(?:备选(?:方案|路线)?|候选(?:方案|路线)?|另一(?:套|个|种|条)(?:方案|思路|路线|路径)|替代方案|可选方案|尝试方案|技术路线|做法|方案|路线|思路|alternative|approach|option|method)\s*[:：]\s*|(?:推荐|考虑过?|可考虑|可以考虑|建议尝试|建议先用|不妨试试|(?:also )?(?:considered|recommend) )\s*)(.+)/i],
@@ -183,7 +190,7 @@ function phrase(kind: Attempt['kind'], value: string, extra: Partial<Attempt> = 
 }
 export function attempt(line: string): Attempt | undefined {
   if (conditional.test(line)) return
-  const recap = line.match(/^([^：:，,。]{2,16})[：:]\s*((?:默认|现在|已经?|支持|按|仅|只|基于|保留|实时|采用|自动|从.{2,16}和|使用|通过|只读|合并|把|将)[^，,。]{2,43})(?:[，,](.*))?$/)
+  const recap = line.match(/^([^：:，,。]{2,16})[：:]\s*((?:默认|现在|已经?|支持|按|仅|只|基于|保留|实时|采用|自动|从.{2,16}和|使用|通过|只读|合并|把|将|直接在.{1,12}(?:显示|标出|高亮|保留|展示))[^，,。]{2,43})(?:[，,](.*))?$/)
   if (recap && !/^(?:图例|任务|目标|状态|技术路线|版本|测试|验证|注意|方法|结果|结论|发现|提醒|示例|下一步|方案|取舍|实际|说明|建议|例如|解释|检查|安装|下载|使用|部署|选择|实现|观察|变化|原因|预期|影响|风险|限制|入口|参考|命令|尝试|最终|选项|改动|证据|计划|操作|修复|待|实测|分支|路线$|[a-z]\d*$)/i.test(recap[1]) &&
       !whyCue.test(line) && !decisionCue.test(line) && !rationale.test(line) && !legend.test(line) &&
       !/(?:^我|^你|[「“"'」”]|加了|加入|增加|现在|曾经|已经|现已|发现|开发了|试了|实现了|改为|切换到|遇到|例如)/.test(recap[1]) &&
@@ -220,7 +227,8 @@ export function attempt(line: string): Attempt | undefined {
     const m = lineBody.match(pattern)
     if (m) {
       const [title, other] = m[1].split(/而不是| rather than | instead of /i)
-      return phrase(kind, title, other ? { alternative: other } : undefined)
+      const completed = kind==='switch' && /^(?:已(?:经)?|(?:改用|改为|换成|改成)了)/.test(lineBody)
+      return phrase(kind, title, { alternative:other, implemented:completed })
     }
   }
   return implementationAttempt(line)
@@ -232,6 +240,12 @@ export function attempt(line: string): Attempt | undefined {
 function implementationAttempt(line: string): Attempt | undefined {
   const combined = line.match(/(?:我(?:们)?(?:通过|结合|综合))([^，,]{3,40}?[、和与][^，,]{2,30})[，,]\s*((?:逐条|交叉|逐一|统一|分别)?(?:核对|比对|复核|验证|校验|对照|计算|分析))/)
   if (combined && !conditional.test(line)) return phrase('implement', combined[2] + combined[1])
+  const separated = line.match(/^([^，,：:]{1,16}?)?(?:也|还|现已|已经|已)?把([^，,：:]{2,23}[与和、][^，,：:]{2,22})(分开|隔离|拆开|分组|分层|合并|归并|整合|并排显示)了(?:[，,](.+))?$/)
+  if (separated && !conditional.test(line) && !/(?:没有|可能|之前|原来|旧版|如果|要是|假如|会|建议|尝试|准备|计划|不应|别|不要)/.test(separated[1]||'')) {
+    const area = separated[1]
+    return phrase('implement',separated[3]+separated[2],{area:area && !/^我(?:们)?$/.test(area)?area:undefined,
+      implemented:true,tail:separated[4]})
+  }
   if (proposed.test(line) || /(?:验证(?:了|过|能|是否)|实测|自测|做了验证|做了测试|跑了|通过后|^已(?:经)?通过|举例|演示|假设|如果|是否|[？?])/.test(line)) return
   const [first, ...rest] = line.split(/[,，]/)
   const body = first.replace(/^(?:所以|因此|为此|接下来|这次|现在|然后|并且|并|同时|目前|于是|另外)/, '').trim()
@@ -249,6 +263,11 @@ function implementationAttempt(line: string): Attempt | undefined {
     return value(integrated[1]+integrated[2]+integrated[3],{implemented:true})
   const add = verb.match(/^(?:新?加了|新增了?|补上了|加上了|加入了|增加了|引入了?|接通了|实现了|接入了|落地了|集成了|补齐了|补了|启用了|部署了)(.+)$/)
   if (add) return value(add[1])
+  const applied = body.match(/^(?:我(?:们)?)?(?:现已|已(?:经)?)((?:在|为|给)[^，,：:]{2,18}?(?:新增|增加|添加|引入|启用|接入|补上)了?[^，,：:]{2,30})$/)
+  if (applied && !/测试|用例|检查|验证|复测|脚本|日志文件/.test(applied[1])) return value(applied[1],{implemented:true})
+  const filter = first.match(/^(?:现在|目前|现已|已改为)((?:只|仅)(?:排除|过滤|跳过|忽略|剔除)[^，,：:]{3,30})$/)
+  if (filter && !/(?:该|这[一条个种]?|上[一条个种]?|原|旧)(?:方案|做法|策略)|可能性|故障|嫌疑|原因/.test(filter[1]))
+    return value(filter[1],{implemented:true})
   const feature = body.match(/^([^，,：:]{2,18}?)(?:里|上|中)?(?:也|还|又|刚刚|现已|已经|已)?(?:加了|加入了|增加了|新增了|接入了|引入了|启用了|实现了)([^：:]{2,38})(?:[：:]\s*(.+))?$/)
   if (feature && !/(?:如果|没有|建议|需要|还没|尚未|已经?有|是否|不|假设|预计|^(?:我|你|只|它|这|刚才|说明|测试|为了|之前|今天|接下来|目前|如果|随后|先|另))/.test(feature[1]))
     return value(feature[2], { area:feature[1].trim(), implemented:true, tail:feature[3] || rest.join('，') })
@@ -272,7 +291,7 @@ function implementationAttempt(line: string): Attempt | undefined {
     return value(build[1], { implemented: /^已(?:经)?(?:采用|使用|用)/.test(verb) })
   }
   const transform = body.replace(/^(?:我(?:们)?(?:已经?|会|正在)?|已(?:经)?)(?=将)/,'')
-  const change = (transform.startsWith('将') ? transform : verb).match(/^(?:把|将)(.{1,32}?)(?:改成|改为|换成|替换为|转换为|拆成|拆为|做成|接入到?|放进|放到|移到|迁移到|切换为|存为|统一到|放回|移出|放入|改回)了?(.{2,55})$/)
+  const change = (transform.startsWith('将') ? transform : verb).match(/^(?:再|先)?(?:把|将)(.{1,32}?)(?:改成|改为|换成|替换为|转换为|拆成|拆为|做成|接入到?|放进|放到|移到|迁移到|切换为|存为|统一到|放回|移出|放入|改回)了?(.{2,55})$/)
   if (change) {
     const area = clean(change[1].replace(/从[「“"']?[^从]+$/, '').replace(/(?:单独|分别|统一|直接|都)$/, ''))
     if (/^(?:它|这|你|上次|自己|两个|已有|对应|刚才|我)/.test(area)) {

@@ -1,6 +1,6 @@
 import type { Direction } from './directions.ts'
 import type { Statement, Verdict } from './directionFacts.ts'
-import { anchors, concise, futureCue, sentences } from './directionText.ts'
+import { anchors, answerLines, concise, futureCue, sentences } from './directionText.ts'
 import { conditional, emptyField, motive, observed, problem, proposed, publicLines } from './solutionText.ts'
 import type { Proof, Solution } from './solutions.ts'
 import { brief } from './types.ts'
@@ -45,7 +45,7 @@ function best(lines: string[], words: string[]) {
 // not evidence that the immediately following technique was failing.
 function reportedIssue(text:string) {
   if (conditional.test(text) || planned.test(text) || supportingOnly(text) ||
-      /^(?:现在)?我(?:们)?(?:正在|在|会|打算)|仍按|仍然?(?:能|会|可)|没有使用|可以同时|尚未尝试/.test(text)) return false
+      /^(?:现在)?我(?:们)?(?:正在|在|会|打算)|仍按|仍然?(?:能|会|可)|没有(?:再)?(?:使用|出现|发现|产生|空(?:白|树)|丢失|失败|报错|错误|异常|重复|遗漏|超时|冲突)|可以同时|尚未尝试/.test(text)) return false
   if (/^[^，。,:：]{2,14}[:：]/.test(text) && !/^(?:瓶颈|问题|限制|原[因来]|根因|缺点|背景|故障|原方案|失败原因|实际发现|issue|problem|limitation)[:：]/i.test(text)) return false
   const body = text.replace(/^[^，。,:：]{2,14}[:：]/,'')
   return issue.test(body) || problem.test(body)
@@ -72,7 +72,7 @@ function revisit(node:Solution, peers:Solution[], checks:Proof[]) {
 }
 export function goalContext(source:Statement, text:string):EvidenceLine {
   const complaint = !/^(?:修复|解决|避免|优化|改进|请|我想|想要|支持|希望|让|需要|防止|fix|avoid|prevent|support|improve)/i.test(text) &&
-    (issue.test(text) || /大量空|很多空|空白|错误|异常|卡顿|报错|未生效|太慢|出错|无法|不能|失败|too many empty|missing|doesn't work|broken|crashes/i.test(text))
+    (issue.test(text) || /大量空|很多空|空白|摸不着|看不懂|错误|异常|卡顿|报错|未生效|太慢|出错|无法|不能|失败|too many empty|missing|doesn't work|broken|crashes/i.test(text))
   return {label:complaint ? '用户反馈' : '任务目标',proof:excerpt(source,concise(text,90))}
 }
 function target(task: Direction, words: string[]) {
@@ -104,7 +104,7 @@ export function resultLine(node: Solution): EvidenceLine | undefined {
 export function enrichSolutions(task: Direction, routes: Solution[]) {
   if (!routes.length) return
   const messages = task.facts.filter((f): f is Statement => f.type === 'progress' || f.type === 'answer')
-  const facts = messages.map((source,index) => ({ source, index, content:publicLines(source.text), lines:sentences(source.text).filter(t =>
+  const facts = messages.map((source,index) => ({ source, index, content:publicLines(source.text), lines:sentences(answerLines(source.text).join('\n')).filter(t =>
     !conditional.test(t) && !/^(?:图例|[^\p{L}\p{N}]*[🔴🟠🟢⚪●✓✗]|怎样|如何|是否)/u.test(t) && !supportingOnly(t)) }))
   const byId = new Map(facts.map(f => [f.source.id, f]))
   const checks = facts.flatMap(({source,lines}) => lines
@@ -211,6 +211,12 @@ export function enrichSolutions(task: Direction, routes: Solution[]) {
       const verified = /^(?:已(?:经)?验证|复测(?:后|确认)|实测)/.test(line) && /不会|没有再|不会再|不受|已能|不影响|仍可|保持|可正常|未再/.test(next)
       if (!verified && !effect.test(next) && !observed.test(next) &&
           !/^(?:从.{1,25}后|点击|点开|打开|返回|保留|优先展示|先看|让|默认|只(?:用|读|在|有)|技术词|标出|按.{2,12}(?:区分|组织|划分)|不上传|不执行|并标明|直接|区分|读写)/.test(next)) continue
+      // A new paragraph may be reporting the outcome of a different issue.
+      // Adjacency in the stripped sentence list is not evidence of a link.
+      if (next !== tail && /\n\s*\n/.test(source.text) && !source.text.split(/\n\s*\n/).some(part => {
+        const pieces = publicLines(part)
+        return pieces.includes(line) && pieces.includes(next)
+      })) continue
       const pending = node.state === 'planned' || planned.test(line) || planned.test(next) || /(?:也会|将会|会移到|会改成|会恢复|会合并)/.test(line) ||
         proposed.test(next) && !/时[，,]/.test(next)
       const proof = excerpt(source,next)
