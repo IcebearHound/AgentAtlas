@@ -72,11 +72,13 @@ async function locate(path: string, archived: boolean, names: Map<string, string
     ? str(payload[key]) || str(spawn[key]) : field(prefix, key)
   const parent = meta('parent_thread_id')
   const parentThread = clean(parent || meta('forked_from_id'), 120) || undefined
-  const parentKind = parentThread ? (parent ? 'spawn' : 'fork') : undefined
+  const attached = Object.keys(payload).length ? payload.attached_thread === true :
+    /"attached_thread"\s*:\s*true\s*[,}]/.test(prefix)
+  const parentKind = parentThread ? (parent ? 'spawn' : attached ? 'side' : 'fork') : undefined
   const agent = clean(meta('agent_nickname') || base(meta('agent_path')), 60) || undefined
   const agentRole = clean(meta('agent_role'), 60) || undefined
   const title = names.get(thread) || clean(payload.title) ||
-    (parentThread ? `${agent || (parent ? '子会话' : '派生对话')} · ${names.get(parentThread) || thread.slice(-8)}` : 'Codex · ' + thread.slice(-8))
+    (parentThread ? `${agent || (parent ? '子会话' : attached ? '侧边会话' : '派生对话')} · ${names.get(parentThread) || thread.slice(-8)}` : 'Codex · ' + thread.slice(-8))
   return { path, key, identity, session: { id: ID(path), scope: ID(key), thread: clean(thread, 120), cwd: clean(cwd, 512),
     title, project: clean(base(cwd), 80) || '未指定项目', size, updated, archived, source: 'codex', parentThread, parentKind, agent, agentRole } }
 }
@@ -103,7 +105,7 @@ export class Library {
     return id
   }
 
-  async scan(archives = false): Promise<Catalog> {
+  async scan(archives: boolean | 'refresh-active' = false): Promise<Catalog> {
     if (this.trace) {
       const id = await this.attach(this.trace)
       const source = this.map.get(id)!
@@ -113,7 +115,7 @@ export class Library {
     let connected = true
     const [paths, past, names] = await Promise.all([
       findSessions(join(this.root, 'sessions')).catch(() => { connected = false; return [] as string[] }),
-      archives ? findSessions(join(this.root, 'archived_sessions')).catch(() => [] as string[]) : [],
+      archives === true ? findSessions(join(this.root, 'archived_sessions')).catch(() => [] as string[]) : [],
       titles(this.root).catch(() => new Map<string, string>()),
     ])
     const old = new Map([...this.map.values()].map(v => [v.path, v]))
@@ -130,7 +132,13 @@ export class Library {
     }
     await Promise.all(Array.from({ length: 10 }, scan))
     list.sort((a, b) => b.session.updated - a.session.updated)
-    this.map = new Map(list.map(v => [v.session.id, v]))
+    // A background side-chat poll should neither rescan archives nor invalidate
+    // handles held by an open picker. Archived entries are not in its response.
+    const nextMap = new Map(list.map(v => [v.session.id, v]))
+    if (archives === 'refresh-active') for (const [id,item] of this.map) {
+      if (item.session.archived) nextMap.set(id,item)
+    }
+    this.map = nextMap
     for (const [id, entry] of this.imports) this.map.set(id, entry)
     const current = this.workspace ? projectKey(this.workspace) : undefined
     const preferred = list.find(v => !v.session.archived && v.key === current && !v.session.parentThread)?.session.id

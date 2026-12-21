@@ -61,6 +61,7 @@
 .show-insights{margin-top:4px;font-size:13px}
 .no-conclusion{gap:7px;color:var(--muted);line-height:1.6}
 .topic-rating .mastery-select{display:flex;flex-wrap:wrap;margin:12px 0;gap:7px}
+.topic-rating>small{display:block;margin-top:6px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .topic-rating .mastery-select button{width:auto;padding-inline:12px;height:34px;justify-content:center}
 .topic-links{gap:6px;flex-wrap:wrap;margin-top:18px}
 .topic-links button{gap:3px;border-radius:6px;color:var(--muted);font-size:12.5px;padding:6px 9px;background:var(--panel)}

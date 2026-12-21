@@ -2,9 +2,10 @@ import { useMemo, useState, type CSSProperties } from 'react'
 import { ArrowRight, ArrowUpRight, BookOpenCheck, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight,
   ChevronUp, CircleAlert, CircleCheck, CircleDashed, CircleMinus, CircleX, Copy, Crosshair, FileSearch,
   FlaskConical, GitFork, Lightbulb, ListFilter, Minus, Plus, RotateCcw, Search, Target, Waypoints, X } from 'lucide-react'
-import { adoptedPath, basisLabel, decisionLabel, outcome, stateLabel,
+import { adoptedPath, basisLabel, decisionLabel, stateLabel,
   type Proof, type Solution, type SolutionTree, type State } from '../core/solutions.ts'
 import { brief } from '../core/types.ts'
+import { resultLine, whyLine } from '../core/solutionEvidence.ts'
 import { Canvas, useBounds } from './Canvas.tsx'
 import { curve, layout, solutionColor, type Vertex } from './solutionLayout.ts'
 import type { RouteProps } from './Directions.tsx'
@@ -15,6 +16,10 @@ import { RouteTree, type RoutePosition } from './RouteTree.tsx'
 
 interface Props extends RouteProps {
   tree?: SolutionTree
+  tasks: SolutionTree[]
+  latestTask?: SolutionTree
+  canMerge: boolean
+  conversation: () => void
   routeMap?: RouteMap
   position: RoutePosition
   move: (next: RoutePosition) => void
@@ -47,9 +52,10 @@ function Connector({ vertex, line }: { vertex: Vertex; line: ReturnType<typeof c
 }
 
 function Finding({ node }: { node: Solution }) {
-  const value = node.finding || node.decision!
+  const result = resultLine(node)
+  const value = result?.proof || node.decision!
   return <>
-    <span><FileSearch size={14} />{node.finding ? value.basis === 'record' ? '实测结果' : '实际发现' : decisionLabel(node)}</span>
+    <span><FileSearch size={14} />{result?.label || decisionLabel(node)}</span>
     <p>{value.text}</p>
   </>
 }
@@ -91,18 +97,22 @@ function MapView({ tree, selected, select, folded, fold, inspect, matches }: {
             const active = selected.id === s.id
             const label = (finding ? '发现：' : '路线：') + s.title
             const showFindings = v.children?.[0]?.kind === 'finding'
-            const keyResult = !showFindings ? s.finding : undefined
+            const keyResult = !showFindings ? resultLine(s)?.proof : undefined
+            const reason = whyLine(s)
+            const context = reason?.proof.text === tree.task.title ? undefined : reason
             const note = keyResult && (s.state === 'failed' || s.state === 'reverted' || s.state === 'discarded' || s.state === 'adopted')
-              ? keyResult : s.why || keyResult || (!showFindings ? s.decision : undefined)
+              ? keyResult : s.why || keyResult || context?.proof || (!showFindings ? s.decision : undefined) ||
+                (s.origin.text !== s.title && s.origin.text !== s.decision?.text ? s.origin : undefined)
             const faded = matches && !matches.has(s.id)
             return <div key={b.id} className={`map-pos solution-node ${solutionColor(s)}${active ? ' inspected' : ''}${faded ? ' faded' : ''}`} style={style}>
               <button data-movable={b.id} className={finding ? 'finding-node' : 'method-node'}
-                aria-label={label} aria-pressed={active} title={[s.title, s.why?.text, s.finding?.text, s.decision?.text].filter(Boolean).join('\n')}
+                aria-label={label} aria-pressed={active} title={[s.title, reason?.proof.text, resultLine(s)?.proof.text, s.decision?.text].filter(Boolean).join('\n')}
                 onClick={() => select(s.id)}>
                 {finding ? <Finding node={s} /> : <>
                   <span className="method-state"><span className="method-code">{v.code}</span><Status node={s}/></span>
                   <strong>{s.title}</strong>
-                  {!compact && <p>{note?.basis === 'inferred' && '推断 · '}{note?.text || (s.state === 'planned' ? '尚无执行证据' : '尝试动机未记录')}
+                  {!compact && note && <p>{note.basis === 'inferred' ? '推断 · ' : note === context?.proof && !s.why ? context.label + ' · ' :
+                    note === keyResult && !s.finding ? resultLine(s)?.label + ' · ' : ''}{note.text}
                     {!!v.count && note === s.why && s.finding && <span className="method-limit">{s.finding.text}</span>}
                   </p>}
                 </>}
@@ -132,14 +142,14 @@ function AskForEvidence() {
     {status === 'manual' && <textarea aria-label="复盘提问" readOnly value={prompt} onFocus={e => e.target.select()} />}
   </div>
 }
-function Fact({ title, p, inspect, empty, icon: Icon }: {
-  title: string; p?: Proof; inspect: Inspect; empty: string; icon: typeof Check
+function Fact({ title, p, inspect, icon: Icon }: {
+  title: string; p: Proof; inspect: Inspect; icon: typeof Check
 }) {
   return <div className="solution-fact">
     <span><Icon size={15}/>{title}</span>
-    {p ? <button onClick={() => inspect(p.source)} title={basisLabel[p.basis] + ' · 定位原始记录'}>
-      <span>{p.basis === 'inferred' && <em>推断</em>}{p.text}</span><ArrowUpRight size={14}/>
-    </button> : <span className="missing">{empty}</span>}
+    <button onClick={() => inspect(p.source)} title={basisLabel[p.basis] + ' · 定位原始记录'}>
+      <span>{p.text}</span><ArrowUpRight size={14}/>
+    </button>
   </div>
 }
 
@@ -150,7 +160,8 @@ function Inspector({ tree, node, inspect, select, minimized, minimize }: {
   const index = tree.routes.indexOf(node)
   const relative = (i: number) => select(tree.routes[(index + i + tree.routes.length) % tree.routes.length].id)
   const parent = tree.routes.find(r => r.id === node.parent)
-  const taken = new Set([node.why, node.finding, node.decision].flatMap(p => p ? [p.text] : []))
+  const reason = whyLine(node), result = resultLine(node)
+  const taken = new Set([reason?.proof, result?.proof, node.decision].flatMap(p => p ? [p.text] : []))
   const extra = node.evidence.filter(p => !taken.has(p.text) && p.text !== node.origin.text)
   return <aside className={`solution-inspector ${solutionColor(node)}${minimized ? ' collapsed' : ''}`} aria-label="路线详情">
     <header>
@@ -167,16 +178,19 @@ function Inspector({ tree, node, inspect, select, minimized, minimize }: {
     </header>
     <div className="solution-inspect-body" key={node.id}>
       {parent && <button className="method-parent" title="定位上级路线" onClick={() => select(parent.id)}><GitFork size={14}/>基于 {parent.title}</button>}
-      <Fact title="为什么试" icon={Lightbulb} p={node.why} empty="未记录尝试动机" inspect={inspect}/>
-      <Fact title="实际发现" icon={FlaskConical} p={node.finding} empty={node.state === 'planned' ? '未记录实际尝试' : '暂无结果记录'} inspect={inspect}/>
-      <Fact title={decisionLabel(node)} icon={BookOpenCheck} p={node.decision} empty={outcome(node)} inspect={inspect}/>
+      {node.origin.source.side && <small>侧聊 · {node.origin.source.side}</small>}
+      {reason && <Fact title={reason.label} icon={Lightbulb} p={reason.proof} inspect={inspect}/>}
+      {result && <Fact title={result.label} icon={FlaskConical} p={result.proof} inspect={inspect}/>}
+      {node.decision && node.decision.text !== result?.proof.text &&
+        <Fact title={decisionLabel(node)} icon={BookOpenCheck} p={node.decision} inspect={inspect}/>}
+      {!result && !node.decision && <Fact title={node.state === 'planned' ? '方案说明' : '尝试依据'} icon={FlaskConical} p={node.origin} inspect={inspect}/>}
       <details>
         <summary>原始依据{extra.length ? ' · ' + (extra.length + 1) : ''}</summary>
         {[node.origin, ...extra].map((p,i) => <button className="solution-proof" key={i} onClick={() => inspect(p.source)}>
           <span>{basisLabel[p.basis]}</span>{p.text}<ArrowUpRight size={14}/>
         </button>)}
       </details>
-      {(!node.why || !node.decision) && <AskForEvidence/>}
+      {!node.finding && !node.decision && <AskForEvidence/>}
     </div>
   </aside>
 }
@@ -186,7 +200,7 @@ function ActiveTree({ tree, method, selectMethod, inspect, term }: {
 }) {
   const [folded, fold] = useState(new Set<string>())
   const [minimized, minimize] = useState(false)
-  const matches = term ? new Set(tree.routes.filter(s => [s.title, s.why?.text, s.finding?.text, s.decision?.text, stateLabel[s.state]]
+  const matches = term ? new Set(tree.routes.filter(s => [s.title, whyLine(s)?.proof.text, resultLine(s)?.proof.text, s.decision?.text, stateLabel[s.state]]
     .some(value => value?.toLowerCase().includes(term))).map(s => s.id)) : undefined
   const selected = tree.routes.find(s => s.id === method && (!matches || matches.has(s.id))) ||
     tree.routes.find(s => matches?.has(s.id)) || tree.focus!
@@ -221,15 +235,14 @@ function ActiveTree({ tree, method, selectMethod, inspect, term }: {
   </>
 }
 
-export function Solutions({ tree, routeMap, position, move, reviewError, reviewAvailable, method, selectMethod, book, inspect, select, complete, reset, following, toggle, queryOpen, closeSearch }: Props) {
+export function Solutions({ tree, tasks, latestTask, canMerge, conversation, routeMap, position, move, reviewError, reviewAvailable, method, selectMethod, book, inspect, select, complete, reset, following, toggle, queryOpen, closeSearch }: Props) {
   const { map, error, pending, skipped, progress, retry, scope } = book
   const [query, search] = useState('')
   const term = queryOpen ? query.trim().toLowerCase() : ''
-  const tasks = map?.goals || []
-  const index = tree ? tasks.indexOf(tree.task) : -1
+  const index = tree ? tasks.indexOf(tree) : -1
   const switchMode = (all: boolean, taskId?: string, methodId?: string) => {
     move({ ...position, all })
-    if (taskId) { select(taskId === map?.current?.id ? undefined : taskId); selectMethod(methodId) }
+    if (taskId) { select(taskId); selectMethod(methodId) }
     closeSearch(); search('')
   }
   return <section className="solution-board" aria-label={routeMap ? '全程技术路线树' : '任务技术路线树'}>
@@ -243,15 +256,20 @@ export function Solutions({ tree, routeMap, position, move, reviewError, reviewA
       {tree && <label className="task-menu" title={'切换任务：' + tree.task.title}>
         <ListFilter size={16}/><span>任务 {index + 1} / {tasks.length}</span><ChevronDown size={14}/>
         <select aria-label="切换任务" value={tree.task.id} onChange={e => {
-          select(e.target.value === map?.current?.id ? undefined : e.target.value)
+          select(e.target.value === latestTask?.task.id ? undefined : e.target.value)
           closeSearch(); search('')
         }}>
-          {tasks.map((g,i) => <option key={g.id} value={g.id}>{i + 1}. {brief(g.title, 54)}</option>)}
+          {tasks.map(({task:g},i) => <option key={g.id} value={g.id}>{i + 1}. {g.side && '侧聊 · '}{brief(g.title, 54)}</option>)}
         </select>
       </label>}
+      {canMerge && <button className="route-ai" aria-label="AI 合并同类路线" aria-pressed={!position.raw}
+          onClick={() => { move({ ...position, raw:!position.raw, selected:undefined, folded:undefined }); select() }}
+          title={position.raw ? '按本地语义模型合并同类路线' : '本机语义归类 · 点击按原任务查看'}>
+        <Waypoints size={14}/>{position.raw ? '按任务' : 'AI 合并'}
+      </button>}
       <span className="scope-label">{scope}</span>
       {!complete ? <button className="text-button" onClick={reset}>回到全程<ArrowRight size={14}/></button> :
-        tree && tree.task !== map?.current ? <button className="text-button" onClick={() => select()}>最新任务<ArrowRight size={14}/></button> :
+        tree && tree !== latestTask ? <button className="text-button" onClick={() => select()}>最新任务<ArrowRight size={14}/></button> :
         following != null && <button className="live-tree" onClick={toggle} title={following ? '暂停读取新记录' : '继续读取新记录'}>
           <i className={following ? 'follow' : ''}/>{following ? '跟随最新' : '已暂停'}</button>}
     </div>
@@ -261,15 +279,16 @@ export function Solutions({ tree, routeMap, position, move, reviewError, reviewA
       <button className="icon small" aria-label="关闭路线搜索" onClick={closeSearch}><X/></button>
     </label>}
     {error && <div className="route-warning"><CircleAlert size={15}/>早期路线未载入：{error}<button className="text-button" onClick={retry}>重试</button></div>}
-    {pending && <div className="route-progress"><progress max={100} value={progress} />正在还原早期技术路线 · {progress}%</div>}
+    {pending && <div className="route-progress"><progress max={100} value={progress} />
+      {routeMap?.count || tree ? '先看最近片段 · 补全历史' : '正在还原早期技术路线'} {progress}%</div>}
     {!!skipped && <div className="route-warning"><CircleAlert size={15}/>{skipped} 条无效或超长记录未纳入。</div>}
     {routeMap && reviewError && <div className="route-warning"><CircleAlert size={15}/>{reviewError}</div>}
-    {routeMap ? (!pending && <RouteTree map={routeMap} position={position} move={move} term={term} inspect={inspect} reviewAvailable={reviewAvailable}
-      single={(id, methodId) => switchMode(false, id, methodId)} />) :
+    {routeMap ? ((!pending || routeMap.count > 0) && <RouteTree map={routeMap} position={position} move={move} term={term} inspect={inspect} reviewAvailable={reviewAvailable}
+      single={(id, methodId) => switchMode(false, id, methodId)} conversation={conversation} />) :
       tree?.routes.length ? <ActiveTree key={tree.task.id} tree={tree} method={method} selectMethod={selectMethod} inspect={inspect} term={term}/> :
-      !pending && <Blank icon={GitFork} title={tree ? '还没有可识别的技术路线' : '暂无任务记录'}
-        hint={tree ? '只找到了任务或操作记录。Agent 给出具体做法或可辨认的代码改动后，这里会长出分支。' : '等待公开的任务与方案说明。'}>
-        {tree && <><strong>{tree.task.title}</strong><AskForEvidence/></>}
+      !pending && <Blank icon={GitFork} title={map?.current ? '还没有可识别的技术路线' : '暂无任务记录'}
+        hint="公开记录里出现具体做法或可核对的改动后，会在这里生成分支。">
+        {map?.current && <><button className="text-button" onClick={conversation}>在对话树里查看原文<ArrowRight size={14}/></button><AskForEvidence/></>}
       </Blank>}
   </section>
 }

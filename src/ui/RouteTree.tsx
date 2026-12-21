@@ -1,14 +1,16 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Activity, ArrowDownToLine, ArrowUpRight, ArrowUpToLine, Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
+import { ArrowUpRight, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
   ExternalLink, GitFork, ListTree, LocateFixed, Search, X } from 'lucide-react'
 import { filterRoutes, finding, flattenRoutes, inOutcome, outcomes, routeStates, verdict,
   type Citation, type Outcome, type RouteMap, type RouteNode, type RouteState } from '../core/routeMap.ts'
 import { brief } from '../core/types.ts'
-import type { Progress } from '../core/progress.ts'
+import type { Stage } from '../core/exploration.ts'
+import type { Reference } from '../core/directionFacts.ts'
+import { suiteCheck } from '../core/solutionEvidence.ts'
 import type { RouteProps } from './Directions.tsx'
 import { Blank, shortDate } from './shared.tsx'
 
-export interface RoutePosition { all?: boolean; auto?: boolean; selected?: string | null; folded?: Set<string>; outcome?: Outcome }
+export interface RoutePosition { all?: boolean; auto?: boolean; raw?: boolean; selected?: string | null; folded?: Set<string>; outcome?: Outcome }
 interface Props {
   map: RouteMap
   term: string
@@ -16,6 +18,7 @@ interface Props {
   move: (next: RoutePosition) => void
   inspect: RouteProps['inspect']
   single: (task: string, method?: string) => void
+  conversation: () => void
   reviewAvailable?: boolean
 }
 const empty = new Set<string>()
@@ -41,7 +44,7 @@ function dateRange(start: number, end?: number) {
   return d.getFullYear() + ' · ' + clock(start) + range + ' (' + zone + ')'
 }
 
-type Edge = { id: string; path: string; active: boolean; trunk: boolean }
+type Edge = { id: string; path: string; active: boolean; trunk: boolean; age?: string }
 // All endpoints are live text boxes. This works for long translated names,
 // folding and inline evidence, not just a particular number of columns.
 function Connections({ nodes, folded, selected }: {
@@ -77,9 +80,10 @@ function Connections({ nodes, folded, selected }: {
           const v = Math.sign(k-y) * r
           path = `M${x} ${y} H${mid-r} Q${mid} ${y} ${mid} ${y+v} V${k-v} Q${mid} ${k} ${mid+r} ${k} H${end}`
         }
-        paths.push({ id, path, trunk, active: child.classList.contains('in-path') })
+        paths.push({ id, path, trunk, active: child.classList.contains('in-path'), age:child.dataset.age })
       }
-      set(paths.sort((a,b) => Number(a.active) - Number(b.active)))
+      const priority = (e:Edge) => e.active ? 4 : Number(e.age || 0)
+      set(paths.sort((a,b) => priority(a) - priority(b)))
     }
     const observer = new ResizeObserver(draw)
     observer.observe(area)
@@ -88,7 +92,7 @@ function Connections({ nodes, folded, selected }: {
     return () => observer.disconnect()
   }, [nodes, folded, selected])
   return <svg ref={svg} className="route-links" aria-hidden="true">
-    {edges.map(e => <path key={e.id} data-to={e.id} className={(e.trunk ? 'trunk ' : '') + (e.active ? 'active' : '')} d={e.path}/>)}
+    {edges.map(e => <path key={e.id} data-to={e.id} data-age={e.age} className={(e.trunk ? 'trunk ' : '') + (e.active ? 'active' : '')} d={e.path}/>)}
   </svg>
 }
 
@@ -99,8 +103,8 @@ function Details({ node, trail, inspect, single, close, locate }: {
   const [lead, ...more] = d.evidence
   const normalize = (s?:string) => s?.replace(/[\s。；.!?？！,，:：]+/g,'')
   const choiceQuoted = d.decision && normalize(d.decision) === normalize(lead?.text)
-  const annotation = (label: string, value: string) => {
-    const source = d.evidence.find(e => e.text.includes(value))?.source
+  const annotation = (label: string, value: string, ref?:Reference) => {
+    const source = ref || d.evidence.find(e => e.text.includes(value))?.source
     return <><dt>{label}</dt><dd className="route-citations">{source ?
       <button onClick={() => inspect(source)} title="在执行树中核对">{value}<ArrowUpRight size={13}/></button> : value}</dd></>
   }
@@ -118,10 +122,11 @@ function Details({ node, trail, inspect, single, close, locate }: {
       <button className="icon small" aria-label="收起路线详情" onClick={close}><X/></button>
     </header>
     <dl>
-      {annotation('为什么试', d.why || '未记录尝试动机')}
+      {node.side && <><dt>侧边会话</dt><dd>{node.side}</dd></>}
+      {d.why && annotation(d.whyLabel || '为什么试', d.why, d.whySource)}
       {lead && <><dt>{choiceQuoted ? '取舍依据' : !node.taskId || lead.quote ? '当时原话' : '原始依据'}</dt><dd className="route-citations">{cite(lead, true)}</dd></>}
-      {d.finding && normalize(d.finding) !== normalize(d.decision) && normalize(d.finding) !== normalize(lead?.text) && annotation('实际发现', d.finding)}
-      {!choiceQuoted && annotation('最终取舍', d.decision || (d.state === 'planned' ? '方案已提出，尚未记录实际尝试。' : '未记录最终取舍'))}
+      {d.finding && normalize(d.finding) !== normalize(d.decision) && normalize(d.finding) !== normalize(lead?.text) && annotation(d.findingLabel || '实际发现', d.finding, d.findingSource)}
+      {!choiceQuoted && d.decision && annotation('最终取舍', d.decision)}
     </dl>
     <footer>
       <span className="route-source"><Mark state={d.state}/>{routeStates[d.state]} · {node.taskId ? '自动归纳' : '本地复盘 · 引文已匹配'}</span>
@@ -147,58 +152,89 @@ function synopsis(node: RouteNode, inner: boolean) {
   const d = node.detail!
   const value = finding(node)
   const status = routeStates[d.state]
-  const text = d.finding || d.decision ? value : d.why && d.why !== node.title ? d.why : ''
+  let text = d.finding || d.decision ? value : d.why && d.why !== node.title ? d.why : ''
+  if (text && node.taskId && node.title.length >= 4 && text.includes(node.title)) {
+    const tail = text.slice(text.indexOf(node.title)+node.title.length).replace(/^[:：，,\s」”]+/,'')
+    if (tail.length >= 4 && !/放弃|淘汰|转向|回退|未采用/.test(text)) text = tail
+  }
   const showStatus = verdict(d.state) === 'open' && d.state !== 'unresolved'
   if (!text) return status
   if (inner) {
     const version = d.code?.version
     return version && text.includes(version) ? version + ' · ' + status : status
   }
-  return (showStatus ? status + ' · ' : '') + brief(text, 46)
+  const tag = d.finding === value && ['预期','作用','改动前'].includes(d.findingLabel || '') ? d.findingLabel :
+    !d.finding && !d.decision && d.whyLabel === '任务目标' ? '目标' : showStatus ? status : ''
+  return (tag ? tag + ' · ' : '') + brief(text, 46)
 }
 
-function Recent({ value:r, inspect, locate }: { value: Progress; inspect: Props['inspect']; locate?: () => void }) {
-  const item = r.impact || r.previous || r.next
-  const historical = !r.impact && !!r.previous
-  const request = r.activity?.source.id === r.goal
-  const caption = historical ? '改动前的结果' : r.impact && r.baseline ? '同项对比' :
-    r.impact && r.check?.id === r.impact.source.id ? '最近检查' : r.impact && 'type' in r.impact.source &&
-      r.impact.source.type === 'measurement' ? '实测结果' : r.impact ? 'Agent 自述' : '待确认'
-  return <section className={'route-recent ' + r.tone} aria-label="最近进展">
-    <div className="recent-work">
-      <div className="recent-caption"><Activity size={16}/>最近进展{r.time && <time>{shortDate(r.time)}</time>}
-        <span>{r.state}</span>
-        {locate && <button onClick={locate} title="到对应的技术分支" aria-label="定位进展分支">看分支<ChevronRight size={13}/></button>}
-      </div>
-      {r.activity ? <button className="recent-brief" onClick={() => inspect(r.activity!.source)} title={'回查依据 · ' + r.activity.text}>
-        <strong>{request ? '目标 · ' : r.planned ? '计划 · ' : ''}{r.activity.text}</strong><ArrowUpRight size={14}/></button> : <strong>{r.title}</strong>}
+function StageBranch({ node, stage, latest, index, attrs, active, pick, inspect }: {
+  node:RouteNode; stage:Stage; latest:boolean; index:number; attrs:{'data-branch':string; className:string}
+  active:boolean; pick:()=>void; inspect:Props['inspect']
+}) {
+  const d = node.detail!
+  const r = stage.progress
+  const result = stage.result
+  const stale = r && /改后待验证|回退待验证/.test(r.state)
+  const comparison = r?.baseline && result?.source?.id === r.impact?.source.id
+  const checks = [...(r?.checks || [])]
+  const gate = r?.check && suiteCheck(r.check)
+  const next = r?.next && !/^\d+\s*项失败检查/.test(r.next.text) ? r.next : undefined
+  if (r?.next && !next) checks.push(r.next)
+  if (r?.impact && r.check?.id === r.impact.source.id && r.impact.source.id !== result?.source?.id)
+    checks.unshift(r.impact)
+  const links = r && (checks.length || r.edit || r.retried || r.previous)
+  const status = d.state === 'planned' ? '仅提出' : stale && !result ? r.state : routeStates[d.state]
+  const content = result && <><span>{result.text}</span>{result.source && <ArrowUpRight size={13}/>}</>
+  const label = result && (['实际发现','实测结果','用户确认'].includes(result.label) ? '效果' :
+    result.label === '改动前' ? '上次效果' : result.label)
+  return <section className={'stage-branch' + (latest ? ' latest' : '')} aria-label={latest ? '最近进展' : '探索阶段 ' + index}
+      data-stage={index} data-latest={latest || undefined}>
+    <div {...attrs}>
+      <b className="stage-step">{index}</b>
+      {latest && <b>最新</b>}
+      {stage.time && <time>{shortDate(stage.time)}</time>}
+      {node.side && <span className="stage-side" title={node.side}>侧聊 · {brief(node.side,20)}</span>}
+      <span className="stage-state"><Mark state={status === r?.state ? 'retest' : d.state}/>{status}</span>
     </div>
-    <div className="recent-impact">
-      <div className="recent-caption">{item ? caption : '成效'}
-        {historical && item?.source.time && <time>{shortDate(item.source.time)}</time>}
-        {r.baseline && <button onClick={() => inspect(r.baseline!)}>基线<ArrowUpRight size={12}/></button>}
-        {r.retried && <button onClick={() => inspect(r.retried!)}>上次失败<ArrowUpRight size={12}/></button>}
-        {r.edit && <button title="查看最近一次改动" onClick={() => inspect(r.edit!)}>改动<ArrowUpRight size={12}/></button>}
-        {r.check && r.check !== item?.source && !r.checks?.some(c => c.source === r.check) &&
-          <button onClick={() => inspect(r.check!)}>检查<ArrowUpRight size={12}/></button>}
-      </div>
-      {item ? <button className={'recent-brief' + (r.baseline ? ' recent-comparison' : '')} onClick={() => inspect(item.source)} title={item.text}>
-        <span>{item.text}</span><ArrowUpRight size={14}/></button> :
-        <p>{r.state === '正在检查' ? '检查还在运行，结果将自动更新。' : r.edit ?
-          (r.editedFiles ? '本任务涉及 ' + r.editedFiles + ' 个文件，' : '') + '最近改动尚无验证结果。' :
-          r.state === '待开始' ? '正在等待 Agent 的第一条进展。' : '当前记录还没有明确结果。'}</p>}
-      {r.checks && <div className="recent-checks">{r.checks.map(c => <button key={c.source.id} onClick={()=>inspect(c.source)}>
-        <Check size={14}/>{c.text}<ArrowUpRight size={12}/></button>)}</div>}
-      {r.next && r.next !== item && <button className="recent-next" onClick={() => inspect(r.next!.source)}>
-        待确认 · {brief(r.next.text,58)}<ArrowUpRight size={12}/></button>}
+    <div className="stage-body">
+      <span className="stage-label">{d.whyLabel === '为什么试' || d.whyLabel === '采用理由' ? '动机' :
+        d.whyLabel === '任务目标' ? '目标' : d.whyLabel === '对应模块' ? '模块' : d.whyLabel === '原做法' ? '原做法' :
+          d.whyLabel === '取证范围' ? '依据' : '问题'}</span>
+      <span className="stage-why" title={d.why}>{stage.problem}</span>
+      <span className="stage-label">{d.state === 'planned' ? '方案' : '尝试'}</span>
+      <button className="branch-option" aria-pressed={active} data-recent aria-label={node.title + ' · ' + routeStates[d.state]}
+          onClick={pick} title="查看方案和原始依据">
+        <strong>{node.title}</strong>
+      </button>
+      <span className="stage-label">{label || '进度'}</span>
+      {result ? result.source ?
+        <button className={'stage-result' + (comparison ? ' recent-comparison' : '')} title={'回查依据 · ' + result.text}
+          onClick={() => inspect(result.source!)}>{content}</button> : <span className="stage-result">{content}</span> :
+        <span className="stage-gap">{stale ? '最近修改尚待复测' : d.state === 'planned' ? '等待实际尝试' :
+          d.state === 'unselected' ? '未进入实施' : d.state === 'retest' ? '已修改，待复验' :
+          r?.tone === 'red' ? '检查未通过' : '效果待验证'}</span>}
+      {stage.followUp && <><span className="stage-label">同主题</span>
+        <button className="stage-result" title="核对这一主题后续报告的整体结果" onClick={()=>inspect(stage.followUp!.source)}>
+          <span>{stage.followUp.text}</span><ArrowUpRight size={13}/>
+        </button></>}
+      {next && <button className="stage-next" onClick={() => inspect(next.source)}>待确认 · {brief(next.text,65)}<ArrowUpRight size={12}/></button>}
+      {r?.baseline && comparison && <button className="stage-baseline" onClick={() => inspect(r.baseline!)}>基线<ArrowUpRight size={12}/></button>}
     </div>
+    {r && !!links && <details className="stage-checks" open={!gate && r.tone === 'red' || !!r.retried || !!r.previous}>
+      <summary>{gate ? '任务检查' : '验证依据'}{r.check || stale ? ' · ' + r.state : ''}</summary>
+      {r.previous && <button onClick={() => inspect(r.previous!.source)}>改动前的结果 · {brief(r.previous.text,75)}<ArrowUpRight size={12}/></button>}
+      {checks.map(c => <button key={c.source.id} onClick={()=>inspect(c.source)}>{brief(c.text,88)}<ArrowUpRight size={12}/></button>)}
+      {r.retried && <button onClick={() => inspect(r.retried!)}>上次失败<ArrowUpRight size={12}/></button>}
+      {r.edit && <button onClick={() => inspect(r.edit!)}>改动<ArrowUpRight size={12}/></button>}
+    </details>}
   </section>
 }
 
-export function RouteTree({ map, term, position, move, inspect, single, reviewAvailable }: Props) {
+export function RouteTree({ map, term, position, move, inspect, single, reviewAvailable, conversation }: Props) {
   const surface = useRef<HTMLDivElement>(null)
   const pane = useRef<HTMLDivElement>(null)
-  const [away, reading] = useState(false)
+  const [held, hold] = useState(false)
   const [seen, acknowledge] = useState('')
   const outcome = position.outcome || 'all'
   const roots = useMemo(() => filterRoutes(map.roots, term, outcome), [map.roots, term, outcome])
@@ -206,46 +242,88 @@ export function RouteTree({ map, term, position, move, inspect, single, reviewAv
   const items = useMemo(() => flattenRoutes(roots).filter(n => n.detail), [roots])
   const matches = items.filter(n => inOutcome(n, outcome))
   const folded = term ? empty : position.folded || empty
-  const preferred = position.selected === undefined && !term && outcome === 'all' && map.reviewed ? map.focus : position.selected
-  const selected = items.find(n => n.id === preferred)
+  const selected = items.find(n => n.id === position.selected)
   const path = pathTo(roots, selected?.id)
   const collapsed = roots.every(n => folded.has(n.id))
-  const scroll = (id: string, block: ScrollLogicalPosition = 'nearest') => {
+  const browsing = !!term || outcome !== 'all'
+  const latest = matches.find(n => n.id === map.latest)
+  const stages = browsing ? [] : map.stages
+  const stamp = stages.at(-1)?.id || ''
+  const revision = [stamp, latest?.detail?.state, latest?.event?.id, stages.at(-1)?.result?.text].join('|')
+  const ages = new Map<string,number>()
+  for (const [index,stage] of stages.entries()) {
+    for (const parent of pathTo(roots,stage.id)) ages.set(parent.id,3-stages.length+index+1)
+  }
+  const scroll = (id: string, center = false) => {
     const buttons = surface.current?.querySelectorAll<HTMLElement>('[data-branch]')
-    Array.from(buttons || []).find(el => el.dataset.branch === id)?.scrollIntoView({ block })
+    const label = Array.from(buttons || []).find(el => el.dataset.branch === id)
+    const knot = label?.closest<HTMLElement>('.route-knot')
+    const box = pane.current
+    if (!knot || !box) return
+    const bounds = knot.getBoundingClientRect(), view = box.getBoundingClientRect()
+    if (center || bounds.top < view.top || bounds.bottom > view.bottom) {
+      box.scrollTop += bounds.top - view.top - Math.max(12,(view.height - bounds.height)*.58)
+    }
+  }
+  const pause = () => {
+    if (!held) { acknowledge(revision); hold(true) }
   }
   const toggle = (id: string) => {
+    pause()
     const next = new Set(folded)
     if (next.has(id)) next.delete(id)
     else next.add(id)
     move({ ...position, folded: next })
   }
   const pick = (id?: string) => {
+    pause()
     const next = new Set(position.folded)
     if (id) pathTo(roots, id).forEach(p => next.delete(p.id))
     move({ ...position, selected: id || null, folded: next })
   }
-  const filter = (value: Outcome) => move({ ...position, selected: null, folded: empty, outcome: value })
-  const jump = (id: string) => {
-    if (!id) return
-    if (folded.has(id)) toggle(id)
-    requestAnimationFrame(() => scroll(id, 'center'))
+  const filter = (value: Outcome) => {
+    hold(false)
+    move({ ...position, selected: null, folded: empty, outcome: value })
   }
+  const jump = (id:string, resume = false) => {
+    if (!id) return
+    const next = new Set(folded)
+    pathTo(roots,id).forEach(p => next.delete(p.id))
+    if (resume) { hold(false); acknowledge(revision) }
+    else pause()
+    move({ ...position, folded: next, selected: null })
+    requestAnimationFrame(() => scroll(id, true))
+  }
+  // Following the latest *technical* change is separate from live reading.
+  // Selecting a route, scrolling away, or copying a passage holds the view.
   useLayoutEffect(() => {
-    if (surface.current?.parentElement) surface.current.parentElement.scrollTop = 0
-  }, [term, outcome, position.auto])
+    if (pane.current) pane.current.scrollTop = 0
+    hold(false)
+  }, [term, outcome, position.auto, position.raw])
+  useLayoutEffect(() => {
+    if (!stamp || position.selected || held || browsing || !pane.current) return
+    const follow = () => {
+      if (!window.getSelection()?.toString() && !document.querySelector('dialog[open]')) scroll(stamp,true)
+    }
+    follow()
+    const observer = new ResizeObserver(follow)
+    observer.observe(pane.current)
+    if (surface.current) observer.observe(surface.current)
+    return () => observer.disconnect()
+  }, [stamp, browsing, position.selected, held, position.auto, position.raw])
   useLayoutEffect(() => {
     if (!position.selected || selected?.id !== position.selected) return
     const aside = surface.current?.querySelector<HTMLElement>('.route-detail')
-    const pane = surface.current?.parentElement
+    const box = pane.current
     scroll(position.selected)
-    if (aside && pane && aside.getBoundingClientRect().bottom > pane.getBoundingClientRect().bottom) {
-      aside.scrollIntoView({ block: aside.offsetHeight > pane.clientHeight ? 'start' : 'nearest' })
+    if (aside && box && aside.getBoundingClientRect().bottom > box.getBoundingClientRect().bottom) {
+      aside.scrollIntoView({ block: aside.offsetHeight > box.clientHeight ? 'start' : 'nearest' })
     }
   }, [position.selected, selected?.id, term, outcome])
   const detail = selected && !path.slice(0,-1).some(n => folded.has(n.id)) &&
     <Details key={selected.id} node={selected} trail={path.slice(0,-1).map(n => brief(n.title, 34))}
-      inspect={inspect} single={single} close={() => { pick(); scroll(selected.id) }} locate={() => jump(selected.id)}/>
+      inspect={inspect} single={single} close={() => { pick(); requestAnimationFrame(() => scroll(selected.id)) }}
+      locate={() => scroll(selected.id,true)}/>
   function render(n: RouteNode, level: number, parent?: string) {
     const d = n.detail
     const expanded = !folded.has(n.id)
@@ -254,41 +332,45 @@ export function RouteTree({ map, term, position, move, inspect, single, reviewAv
     const action = (expanded ? '收起' : '展开') + '分支：' + n.title
     const Chevron = expanded ? ChevronDown : ChevronRight
     const branch = group && expanded
-    const attrs = { 'data-branch': n.id, 'data-up': parent, className: path.includes(n) ? 'in-path' : '' }
+    const age = ages.get(n.id)
+    const index = stages.findIndex(s => s.id === n.id)
+    const stage = stages[index]
+    const attrs = { 'data-branch': n.id, 'data-up': parent, 'data-age':age, className: path.includes(n) ? 'in-path' : '' }
+    const members = n.members?.map(m => (m.side ? '侧聊 · ' : '') + m.title)
+    const caption = members && members.length > 1 ? members.length + ' 轮归并' : n.caption
+    const status = d && (n.title + ' · ' + routeStates[d.state])
     return <li key={n.id} className={branch ? 'fork' : ''} data-level={level}>
-      <div className={'route-knot ' + (d ? 'option' : 'cluster') + (active ? ' chosen' : d && !inOutcome(n, outcome) ? ' context' : '')}>
+      <div className={'route-knot ' + (d ? 'option' : 'cluster') + (stage ? ' trace' : '') +
+        (active ? ' chosen' : d && !inOutcome(n, outcome) ? ' context' : '')}>
         {d ? <>
-          <button className="branch-option" aria-pressed={active} aria-label={n.title + ' · ' + routeStates[d.state]} data-recent={n === related || undefined}
-            onClick={() => pick(active ? undefined : n.id)} title={n.title + ' · ' + routeStates[d.state]}>
-            <strong {...attrs}>{n.title}</strong>
-            <span className="route-outcome"><Mark state={d.state}/><span>{synopsis(n, branch)}</span></span>
-          </button>
+          {stage ? <StageBranch node={n} stage={stage} latest={n.id === stamp} index={index+1} active={active}
+            attrs={{...attrs,className: 'stage-line ' + attrs.className}} pick={() => pick(active ? undefined : n.id)} inspect={inspect}/> :
+            <button className="branch-option" aria-pressed={active} aria-label={status}
+              onClick={() => pick(active ? undefined : n.id)} title={status}>
+              <strong {...attrs}>{n.title}</strong>
+              <span className="route-outcome"><Mark state={d.state}/><span>{n.side && <small className="side-tag" title={n.side}>侧聊</small>}{synopsis(n, branch)}</span></span>
+            </button>}
           {group && !term && <button className="route-toggle" title={action} aria-label={action} aria-expanded={expanded}
             onClick={() => toggle(n.id)}><Chevron size={14}/></button>}
-        </> : <button className="route-group" title={n.goal || n.title} aria-label={action} aria-expanded={expanded}
+        </> : <button className="route-group" title={members?.join('\n') || n.goal || n.title} aria-label={action} aria-expanded={expanded}
           disabled={!!term} onClick={() => toggle(n.id)}>
-          <span {...attrs}><strong>{n.title}</strong>{n.caption && <small>{n.caption}</small>}</span>
+          <span {...attrs}><strong>{n.title}</strong>{caption && <small>{caption}</small>}</span>
           {!term && <Chevron size={14}/>}
         </button>}
       </div>
       {branch && <ul>{n.children.map(c => render(c, level + 1, n.id))}</ul>}
-      {level === 1 && n === path[0] && detail}
+      {active && detail}
     </li>
   }
-  const pending = !term && outcome === 'all' ? map.missing.find(m => m.current) : undefined
-  const omitted = map.missing.filter(m => m !== pending)
-  const latest = matches.find(n => n.id === map.latest)
-  const recent = !term && outcome === 'all' ? map.recent : undefined
-  const stamp = [recent?.activity?.source.id,recent?.impact?.source.id,recent?.edit?.id,recent?.state,recent?.next?.source.id,recent?.check?.id].join('/')
-  // A continuation can mention a different part of the same task. Only
-  // promise a direct jump when the branch actually cites this update.
-  const related = recent && [recent.activity, recent.impact].flatMap(point => {
-    if (!point || point.source.id === recent.goal) return []
-    const cited = matches.filter(n=>n.detail?.evidence.some(e=>e.source.id===point.source.id))
-    return cited.filter(n=>point.text.includes(n.title)).at(-1) || (latest && cited.includes(latest) ? latest :
-      cited.length === 1 ? cited[0] : [])
-  })[0]
-  const locate = (node: RouteNode) => { pick(node.id); if (selected === node) jump(node.id) }
+  const pending = !browsing && !map.count && (map.missing.find(m => m.current) || map.missing.at(-1))
+  const otherRequests = map.missing.filter(q => !q.group).length
+  const fresh = held && !!stamp && revision !== seen
+  const locate = () => {
+    if (!latest) return
+    acknowledge(revision)
+    if (selected === latest) scroll(latest.id,true)
+    else pick(latest.id)
+  }
   return <div className="route-explorer">
     <div className="route-pane">
       <div className="route-overview">
@@ -304,16 +386,19 @@ export function RouteTree({ map, term, position, move, inspect, single, reviewAv
           </label>
           {!term && (reviewAvailable ? <button className="route-auto" aria-label={position.auto ? '合并本地复盘' : '仅自动归纳'}
             title={position.auto ? '合并本地复盘' : '不使用本地复盘，查看自动归纳的路线'}
-            onClick={() => move({ ...position, auto: !position.auto, selected: undefined, folded: empty, outcome: 'all' })}>
-            {position.auto ? '仅自动归纳 · 合并复盘' : '本地复盘 ' + map.reviewed + ' · 自动归纳 ' + (map.count - map.reviewed)}
-          </button> : <span>自动归纳</span>)}
+            onClick={() => { hold(false); move({ ...position, auto: !position.auto, selected: undefined, folded: empty, outcome: 'all' }) }}>
+            {position.auto ? '仅自动归纳' : '本地复盘'}<span>{position.auto ? ' · 合并复盘' : ' ' + map.reviewed + ' · 自动归纳 ' + (map.count - map.reviewed)}</span>
+          </button> : <span>{map.roots.length} 个主题</span>)}
         </div>
-        {recent && away && <button className={'route-fold' + (seen !== stamp ? ' fresh' : '')} title="返回最近进展" aria-label="返回最近进展"
-          onClick={() => pane.current?.scrollTo({top:0})}>
-          <ArrowUpToLine size={15}/><span>{seen !== stamp ? '有新进展' : '最近进展'}</span>
-        </button>}
-        {latest && <button className="route-fold" title={'定位最新：' + latest.title} aria-label="定位最新路线" onClick={() => locate(latest)}>
-          <ArrowDownToLine size={15}/><span>最新路线</span>
+        {stages.length > 0 && <div className="stage-nav" role="group" aria-label="最近探索路径">
+          <span>最近路径</span>
+          {stages.map((s,i) => <button key={s.id} aria-label={'定位阶段 ' + (i+1) + '：' + s.method}
+            title={s.topic + ' · ' + s.method} aria-current={s.id === stamp ? 'step' : undefined}
+            onClick={() => jump(s.id,s.id === stamp)}>{i+1}</button>)}
+        </div>}
+        {latest && <button className={'route-fold locate-latest' + (fresh ? ' fresh' : '')} title={'定位最新：' + latest.title}
+          aria-label="定位最新路线" onClick={locate}>
+          <LocateFixed size={16}/><span>{fresh ? '有新进展' : '最新路线'}</span>
         </button>}
         {roots.length > 1 && <label className="route-jump" title="定位分支"><ListTree size={16}/><span>定位分支</span>
           <select aria-label="定位分支" value="" onChange={e => jump(e.target.value)}>
@@ -322,16 +407,13 @@ export function RouteTree({ map, term, position, move, inspect, single, reviewAv
           </select>
         </label>}
         {!term && roots.length > 0 && <button className="route-fold" aria-label={collapsed ? '展开全部' : '收起全部'}
-          title={collapsed ? '展开全部' : '收起全部'} onClick={() => move({ ...position, folded: collapsed ? empty : new Set(roots.map(r => r.id)) })}>
+          title={collapsed ? '展开全部' : '收起全部'} onClick={() => { pause(); move({ ...position, folded: collapsed ? empty : new Set(roots.map(r => r.id)) }) }}>
           {collapsed ? <ChevronsUpDown size={16}/> : <ChevronsDownUp size={16}/>}<span>{collapsed ? '展开全部' : '收起全部'}</span>
         </button>}
       </div>
-      <div className="branch-scroll" ref={pane} onScroll={e => {
-        const moved = e.currentTarget.scrollTop > 90
-        if (!away && moved) acknowledge(stamp)
-        if (away !== moved) reading(moved)
-      }}>
-        {recent && <Recent value={recent} inspect={inspect} locate={related ? () => locate(related) : undefined}/>}
+      <div className="branch-scroll" ref={pane} onWheel={pause} onTouchMove={pause}
+        onPointerDown={e => { if (e.target === e.currentTarget) pause() }}
+        onKeyDown={e => { if (['PageUp','PageDown','Home','End','ArrowDown','ArrowUp'].includes(e.key)) pause() }}>
         {roots.length || pending ? <div className="route-surface" ref={surface}>
           <Connections nodes={roots} folded={folded} selected={selected?.id}/>
           <header className="route-heading">
@@ -347,7 +429,7 @@ export function RouteTree({ map, term, position, move, inspect, single, reviewAv
             </div>
           </header>
           <ul>{roots.map(n => render(n, 1))}
-            {pending && <li className="route-wait"><button data-branch={'wait/' + pending.id} onClick={() => single(pending.id)}>
+            {pending && <li className="route-wait"><button data-branch={'wait/' + pending.id} onClick={conversation}>
               {brief(pending.title, 42)}</button><span>还没有可识别的技术路线</span>
               {pending.statement && <button onClick={() => inspect(pending.statement!.source)}>{pending.statement.label} · {pending.statement.text}<ArrowUpRight size={13}/></button>}
             </li>}
@@ -355,10 +437,10 @@ export function RouteTree({ map, term, position, move, inspect, single, reviewAv
         </div> : <Blank icon={term ? Search : GitFork} title={term || outcome !== 'all' ? '没有匹配的技术路线' : '还没有可识别的技术路线'}
           hint={outcome !== 'all' ? '请选择其他取舍状态，或切回全部路线。' : term ? '试试方案名、结果、取舍或源码文件名。' :
             '记录里出现具体做法或可核对的代码改动后，会在这里生成分支。'}/>}
-        {!term && outcome === 'all' && !!omitted.length && <details className="route-omitted" open={!roots.length}>
-          <summary>{omitted.length} 个任务尚未识别出技术路线</summary>
-          {omitted.map(g => <button key={g.id} onClick={() => single(g.id)}>{brief(g.title, 76)}<ChevronRight size={14}/></button>)}
-        </details>}
+        {!browsing && (otherRequests > 0 || latest) && <div className="route-foot">
+          {!!otherRequests && <button onClick={conversation}>在对话树查看其余 {otherRequests} 个请求<ChevronRight size={14}/></button>}
+          {latest && <button onClick={locate} aria-label="定位进展分支">查看最新依据<ArrowUpRight size={13}/></button>}
+        </div>}
       </div>
     </div>
   </div>

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { gunzipSync } from 'node:zlib'
 import { versionOf, type Catalog, type Segment } from '../src/core/types.ts'
 import { inThread, PanelReader } from '../src/host/panel.ts'
-import { cmd, encode, session, trace } from './fixtures.ts'
+import { cmd, encode, message, row, session, trace } from './fixtures.ts'
 
 test('the panel requires one exact, non-archived host thread, never the project default', () => {
   const target = session('current')
@@ -32,6 +32,46 @@ test('the panel requires one exact, non-archived host thread, never the project 
     assert.deepEqual(picker.sessions, catalog.sessions)
   }
   assert.equal(all.preferred, sibling.id)
+})
+
+test('only explicitly attached descendants enter a thread, including late and nested side chats', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'atlas-attached-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  await Promise.all(['sessions','archived_sessions'].map(dir => mkdir(join(home,dir))))
+  const reader = new PanelReader(home)
+  const write = (id:string, meta:object = {}, file = id, archive = false) => writeFile(
+    join(home,archive ? 'archived_sessions' : 'sessions','rollout-' + file + '.jsonl'),
+    encode([row(0,'session_meta',{ id, cwd:'D:\\projects\\atlas', ...meta, base_instructions:'x'.repeat(25000) }),
+      message(1,'问题 ' + id,'user')]))
+  const link = { forked_from_id:'main', attached_thread:true, forked_from_ordinal_exclusive:100 }
+  await write('main')
+  const catalog = async (input: {method:'current'} | {method:'sides';id:string} | {method:'catalog';archives:true}) => {
+    const packet = await reader.handle(input,'main')
+    assert.ok('data' in packet && packet.data && 'sessions' in packet.data)
+    return packet.data
+  }
+  const root = (await catalog({method:'current'})).preferred!
+  const sides = async (id=root) => (await catalog({method:'sides',id})).sessions
+  assert.deepEqual(await sides(),[])
+  await Promise.all([
+    write('side',link), write('nested',{...link, forked_from_id:'side'}),
+    write('fork',{forked_from_id:'main'}), write('false',{...link,attached_thread:false}),
+    write('string',{...link,attached_thread:'true'}), write('worker',{...link,parent_thread_id:'main'}),
+    write('foreign',{...link,cwd:'D:\\other\\atlas'}), write('sibling'),
+    write('archived',link,'archived',true), write('copy',link,'copy1'), write('copy',link,'copy2'),
+    write('hidden',{...link,forked_from_id:'copy'}),
+  ])
+  const archive = (await catalog({method:'catalog',archives:true})).sessions.find(s => s.archived)!
+  const all = await sides()
+  assert.deepEqual(all.map(s=>s.thread).sort(),['nested','side'])
+  assert.ok(all.every(s=>s.parentKind === 'side'))
+  assert.deepEqual((await sides(all.find(s=>s.thread === 'side')!.id)).map(s=>s.thread),['nested'])
+  assert.deepEqual(await sides(all.find(s=>s.thread === 'nested')!.id),[])
+  await assert.rejects(sides(archive.id),/活动的本地对话/)
+  await assert.rejects(sides('invalid'),/找不到会话/)
+  assert.deepEqual((await catalog({method:'current'})).sessions.map(s=>s.thread),['main'])
+  await write('main',{},'duplicate-main')
+  assert.deepEqual(await sides(),[])
 })
 
 test('large evidence windows round-trip with bounded, single-use, per-thread continuations', async t => {

@@ -6,7 +6,7 @@ import { buildAtlas } from '../core/tree.ts'
 import { knowledgeMap } from '../core/knowledge.ts'
 import { indexDirections } from '../core/directionFacts.ts'
 import { buildDirections } from '../core/directions.ts'
-import { threadFamilies } from '../core/families.ts'
+import { threadFamilies, lineageLabel } from '../core/families.ts'
 import { Blank, Dialog, shortDate, size, STATUS } from './shared.tsx'
 import { panel, request, standalone } from './bridge.ts'
 import type { Source } from './useSource.ts'
@@ -61,7 +61,7 @@ export function SessionPicker({ source, close, open, upload, project }: {
         {list.map(s => <button key={s.id} className={`session-row ${s.id === segment.session.id ? 'current' : ''}`}
           title={`${s.title}\n${s.cwd}\n${s.thread || ''}`} onClick={() => open(s)}>
           <span className="file-icon">{s.archived ? <Archive /> : s.parentThread ? <GitFork /> : <MessageSquare />}</span>
-          <span className="grow"><strong>{s.title}</strong><small>{panel && catalog.preferred === s.id && '本对话 · '}{s.project} · {size(s.size)} {s.archived ? '· 已归档' : ''} {s.parentThread ? s.parentKind === 'fork' ? '· 派生对话' : '· 子会话' : ''}</small></span>
+          <span className="grow"><strong>{s.title}</strong><small>{panel && catalog.preferred === s.id && '本对话 · '}{s.project} · {size(s.size)} {s.archived ? '· 已归档' : ''} {s.parentThread ? '· ' + lineageLabel(s) : ''}</small></span>
           {s.id === segment.session.id ? <Check className="check" size={16} /> : null}
           <time>{shortDate(s.updated)}</time>
         </button>)}
@@ -175,7 +175,7 @@ export function Project({ sessions, marks, terms, checks, open, close, refresh, 
               <button className="result-row" onClick={() => open(s)}>
                 <span className="file-icon"><Icon /></span>
                 <span className="grow"><b>{s.title}</b>
-                  <small>{parent ? (s.parentKind === 'fork' ? '派生对话' : '子会话') : s.parentThread ? '本范围未找到上游' : '主会话'}
+                  <small>{parent ? lineageLabel(s) : s.parentThread ? '本范围未找到上游' : '主会话'}
                     {s.agentRole ? ' · ' + s.agentRole : ''}{direct ? ' · ' + direct + ' 个直接分支' : ''} · {size(s.size)}</small></span>
                 <time>{shortDate(s.updated)}</time><ArrowUpRight />
               </button>
@@ -202,7 +202,7 @@ export function Project({ sessions, marks, terms, checks, open, close, refresh, 
             return <button className="project-row" key={s.id} onClick={() => open(s, undefined, true)}>
               <div className="grow"><strong>{s.title}</strong>
                 <small>{shortDate(s.updated)} · {a ? `${a.nodes.length} 节点 · ${a.concepts.length} 概念` : segments[i] ? '本段没有可展示的事件' : '暂时无法读取'}
-                  {segments[i]?.start ? ' · 分段' : ''}{s.parentThread ? s.parentKind === 'fork' ? ' · 派生对话' : ' · 子会话' : ''}</small></div>
+                  {segments[i]?.start ? ' · 分段' : ''}{s.parentThread ? ' · ' + lineageLabel(s) : ''}</small></div>
               <div className="spark" title="最近 38 个节点：蓝色已记录、绿色通过、红色失败、黄色提议">{a?.nodes.slice(-38).map(n => <i key={n.id} className={STATUS[n.status].tone} title={n.title} />)}</div>
               <span className="open-routes">查看路线树<ArrowUpRight size={15} /></span></button>
           })}</div>}

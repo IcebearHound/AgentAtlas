@@ -78,12 +78,12 @@ function order(t: Topic) {
 }
 
 export function knowledgeMap(map: DirectionMap, review?: RouteReview): KnowledgeMap {
-  const first = map.goals.find(g => g.request)
+  const first = map.goals.find(g => !g.side && g.request) || map.goals.find(g => g.request)
   const goal = first?.request
   const title = first ? first.title : map.top
   const reviewed = (review?.roots || []).flatMap(r => readReview(r) || []).map(order)
   const topics = new Map<string, Topic>()
-  const newer = (f: Reference) => !review || Number(f.id.slice(f.id.lastIndexOf(':') + 1)) > review.through
+  const newer = (f: Reference) => !review || !!f.side || Number(f.id.slice(f.id.lastIndexOf(':') + 1)) > review.through
   for (const g of map.goals) {
     const facts = g.facts.filter(f => newer(f) && (f.type === 'answer' || f.type === 'progress' || f.type === 'plan')) as Statement[]
     const selected = new Set<string>()
@@ -101,9 +101,10 @@ export function knowledgeMap(map: DirectionMap, review?: RouteReview): Knowledge
         if (label.length < 2) continue
         const topic: Topic = existing || { id: tag.id, label, insights: [], question: g.request }
         selected.add(tag.id)
-        if (topic.insights.some(i => i.kind === kind && i.label === p.topic && similar(i.text, p.text))) continue
+        if (topic.insights.some(i => i.kind === kind && (i.label || label) === p.topic &&
+          i.sources[0]?.source.id.split(':')[0] === s.id.split(':')[0] && similar(i.text, p.text))) continue
         topic.insights.push({ kind, text: p.text, rank: p.rank, label: p.topic !== label ? p.topic : undefined,
-          sources: [{ source: s, label: statementLabel(s), text: p.text, quote: s.text.includes(p.text) }] })
+          sources: [{ source: s, label: (s.side ? '侧聊 · ' : '') + statementLabel(s), text: p.text, quote: s.text.includes(p.text) }] })
         // Bound the cost of repeated status updates in very long conversations.
         if (topic.insights.length > 48) {
           const best = order(topic).insights

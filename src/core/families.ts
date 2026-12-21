@@ -1,5 +1,35 @@
 import { projectHandle, type Session } from './types.ts'
 export interface ThreadRow { session: Session; depth: number; parent?: Session; direct: number }
+export const lineageLabel = (s: Session) => s.parentKind === 'side' ? '侧边会话' : s.parentKind === 'fork' ? '派生对话' : '子会话'
+
+// Attached chats are user-authored forks, not every fork or subagent. Follow
+// only unambiguous downward links within the active directory. Opening a side
+// chat directly must never import its parent or its siblings.
+export function attachedChats(sessions: Session[], id: string) {
+  const root = sessions.find(s => s.id === id)
+  if (!root?.thread || root.source !== 'codex' || root.archived) return []
+  const seen = new Set<string>()
+  const duplicates = new Set<string>()
+  const children = new Map<string, Session[]>()
+  for (const s of sessions) {
+    if (!s.thread || s.archived || s.source !== 'codex') continue
+    if (seen.has(s.thread)) duplicates.add(s.thread)
+    seen.add(s.thread)
+    if (!s.parentThread || s.parentKind !== 'side' || projectHandle(s) !== projectHandle(root)) continue
+    const group = children.get(s.parentThread) ?? []
+    group.push(s)
+    children.set(s.parentThread, group)
+  }
+  if (duplicates.has(root.thread)) return []
+  const reached = new Set([root.thread])
+  const result: Session[] = []
+  for (const thread of reached) for (const s of children.get(thread) ?? []) {
+    if (!s.thread || reached.has(s.thread) || duplicates.has(s.thread)) continue
+    result.push(s)
+    reached.add(s.thread)
+  }
+  return result.sort((a,b) => a.id.localeCompare(b.id))
+}
 
 /** Thread lineage is observed metadata, never the inferred solution hierarchy. */
 export function threadFamilies(sessions: Session[]) {

@@ -106,6 +106,7 @@ try {
   assert.equal(initial.threadState,'pending')
   assert.deepEqual(initial.sessions,[])
   assert.equal((await call(READ_TOOL,{request:{method:'segment',id:'../../config.toml'}})).isError,true)
+  assert.equal((await call(READ_TOOL,{request:{method:'sides',id:'../../config.toml'}})).isError,true)
   assert.equal((await call(READ_TOOL,{request:{method:'directions',id:'../../config.toml',from:0,until:1}})).isError,true)
   // Exercise the real HTML in a narrow sandbox. Only the iframe host is emulated;
   // tools/call requests go through the live Codex API above.
@@ -171,6 +172,12 @@ try {
     const matched = (await read({method:'current'}))._meta[PACKET_KEY].data
     assert.equal(matched.threadState,'matched')
     assert.deepEqual(matched.sessions.map(s=>s.thread), [thread.id])
+    const sideFile = join(logs,'rollout-side.jsonl')
+    await writeFile(sideFile,encode([row(0,'session_meta',{id:'attached',cwd,
+      forked_from_id:thread.id,attached_thread:true,forked_from_ordinal_exclusive:1})]))
+    const children = (await read({method:'sides',id:matched.preferred}))._meta[PACKET_KEY].data
+    assert.deepEqual(children.sessions.map(s=>[s.thread,s.parentKind]),[['attached','side']])
+    await rm(sideFile)
     await expect(p.getByTestId('switch')).toHaveText('本轮缓存诊断',{timeout:15000})
     await expect(p.locator('.thread-match')).toHaveText('本对话')
     await expect(p.getByText('本对话还没有可展示的事件')).toBeVisible()

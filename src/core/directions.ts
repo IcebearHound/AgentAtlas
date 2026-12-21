@@ -34,6 +34,7 @@ export interface Approach {
 }
 export interface Direction {
   id: string
+  side?: string
   title: string
   request?: Statement
   /** Same bounded landmarks, in task order, before the overview shortens them. */
@@ -327,13 +328,14 @@ function finish(path: Approach, goal: Direction) {
   if (lastRoute && goal.current && !terminal && path.tone === 'muted' && !path.rejected) set('当前方向', 'active')
 }
 
-export function buildDirections(facts: DirectionFact[], title: string): DirectionMap {
+interface Stream { id?: string; side?: string; order: number[] }
+export function buildDirections(facts: DirectionFact[], title: string, stream?: Stream): DirectionMap {
   const goals: Direction[] = []
   const prompts: DirectionMap['prompts'] = []
   let active: Direction | undefined
   function start(s?: Statement) {
-    const id = s?.id || 'earlier'
-    const goal: Direction = { id, title: s?.example?.title || objective(s?.text || '', title),
+    const id = s?.id || (stream?.id ? stream.id + '/earlier' : 'earlier')
+    const goal: Direction = { id, side: stream?.side, title: s?.example?.title || objective(s?.text || '', title),
       request: s, facts: [], paths: [route(id, 'start')], current: false }
     const context = s && sentences(s.text).find(line => problemCue.test(line) && !line.includes(goal.title))
     if (s && context) goal.context = highlight(s, '缘由', context)
@@ -341,7 +343,16 @@ export function buildDirections(facts: DirectionFact[], title: string): Directio
     return goal
   }
   for (const [order, fact] of facts.entries()) {
-    const s = { ...fact, order }
+    const place = {order:stream?.order[order] ?? order, side:stream?.side}
+    const s = { ...fact, ...place }
+    // A coalesced edit has its own byte offset, but still belongs to this
+    // landmark. Preserve its place relative to later statements and checks.
+    if (s.type === 'work') {
+      if (s.lastEdit) s.lastEdit = { ...s.lastEdit,...place }
+      if (s.issue) s.issue = { ...s.issue,...place }
+      if (s.changes.length) s.changes = s.changes.map(c=>({...c,...place}))
+      if (s.definitions?.length) s.definitions = s.definitions.map(c=>({...c,...place}))
+    }
     if (s.type === 'request') {
       const text = prose(s.text)
       const keep = (goal: Direction) => prompts.push({ goal: goal.id, prompt: s })
@@ -422,6 +433,35 @@ export function buildDirections(facts: DirectionFact[], title: string): Directio
   return { goals, prompts, current: active, top: goals.find(g => g.request)?.title || title, landmarks }
 }
 
+export interface AttachedFacts { id: string; title: string; facts: DirectionFact[] }
+
+/** Order public landmarks together, but reduce each thread independently.
+ * A side chat's check, clarification or decision cannot validate a parent
+ * approach, even when recorded between two parent messages. */
+export function combinedDirections(main: DirectionFact[], title: string, sides: AttachedFacts[], onlySide = false) {
+  if (!sides.length) return buildDirections(main, title)
+  const streams = [
+    ...onlySide ? [] : [{ facts: main, title, id: undefined, side: undefined }],
+    ...sides.map(s => ({ ...s, side: s.title })),
+  ].map(stream => ({ ...stream, order: [] as number[] }))
+  const timeline = streams.flatMap(stream => {
+    let last = 0
+    return stream.facts.map((fact, i) => {
+      last = Math.max(last, fact.time || 0)
+      return { time: last, stream, i }
+    })
+  })
+  timeline.sort((a,b) => a.time - b.time).forEach(({stream,i}, k) => { stream.order[i] = k })
+  const maps = streams.map(s => buildDirections(s.facts, s.title, s))
+  const goals = maps.flatMap(m => m.goals)
+  const first = (g: Direction) => g.request?.order ?? g.facts[0]?.order ?? 0
+  const latest = (g: Direction) => g.facts.at(-1)?.order ?? first(g)
+  goals.sort((a,b) => first(a) - first(b))
+  const current = maps.flatMap(m => m.current || []).sort((a,b) => latest(a) - latest(b)).at(-1)
+  return { goals, current, top: maps[0].top, landmarks: maps.reduce((sum,m) => sum + m.landmarks, 0),
+    prompts: maps.flatMap(m => m.prompts).sort((a,b) => a.prompt.order! - b.prompt.order!) }
+}
+
 /** Keep one line of evidence out of the compact map until it is opened. */
 export function takeaway(point?: Highlight) {
   if (!point) return ''
@@ -466,6 +506,7 @@ export function handover(map: DirectionMap, scope: string) {
   const out = ['# 探索方向 · ' + map.top, '', scope + ' · 依据公开记录归纳，检查结果仅对应被检查的内容。', '']
   for (const [i, g] of map.goals.entries()) {
     out.push('## ' + (i + 1) + '. ' + g.title + (g.current ? '（当前）' : ''), '')
+    if (g.side) out.push('- 侧聊：' + g.side)
     if (g.context) out.push('- 缘由：' + g.context.text)
     if (g.intent && g.current) out.push('- 做法：' + g.intent.text)
     for (const p of g.paths) {

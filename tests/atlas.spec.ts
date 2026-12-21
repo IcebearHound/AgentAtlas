@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, appendFile, readFile, rm } from 'node:fs/pro
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { cmd, encode, item, message, trace } from './fixtures.ts'
+import { cmd, encode, item, message, row, trace } from './fixtures.ts'
 
 let home: string, address: string, live: string, server: ChildProcess
 const test = base.extend<{ checked: Page }>({
@@ -817,6 +817,7 @@ test('text drag on nodes, keyboard menu and copy use exactly the selected fragme
     await page.mouse.up()
     const text=await page.evaluate(()=>document.getSelection()?.toString())
     expect(text).toBe((await locator.innerText()).slice(0,2))
+    await expect(page.getByRole('toolbar',{name:'选中内容操作'})).toBeVisible()
     await page.mouse.click(x+4,y,{button:'right'})
     await expect(menu('复制')).toBeVisible()
     await menu('复制').click()
@@ -824,10 +825,14 @@ test('text drag on nodes, keyboard menu and copy use exactly the selected fragme
   }
   await drag(label)
   await expect(page.locator('.route-detail')).toHaveCount(0)
+  await action(page,'对话树').click()
+  await drag(page.locator('.prompt-bubble p').first())
+  await drag(page.locator('.summary-bubble p').first())
   await action(page,'执行树').click()
   await drag(page.locator('.exec-stage strong').first())
   await expect(action(page,'重置布局')).toHaveCount(0)
   await action(page,'知识边界').click()
+  await drag(page.locator('.knowledge-goal h1'))
   await action(page,'技术细节').click()
   await drag(page.locator('.concept-node.center strong'))
   await action(page,'路线树').click()
@@ -842,6 +847,195 @@ test('text drag on nodes, keyboard menu and copy use exactly the selected fragme
   await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe('/side '+fragment)
   await expect(page.getByRole('dialog')).toBeVisible()
   await expect(page.getByRole('status')).toContainText('粘贴到 Codex')
+})
+
+test('new attached chats appear live, retain their own evidence and follow the scope across four views',async({page})=>{
+  const file = (id:string) => join(home,'sessions','rollout-joined-'+id+'.jsonl')
+  const files = ['root','attached','fork','outer'].map(file)
+  const link = (id:string, attached_thread=true, cwd='D:\\projects\\atlas') =>
+    row(0,'session_meta',{id,cwd,title:'实验 '+id,attached_thread,forked_from_id:'joined',forked_from_ordinal_exclusive:5})
+  await writeFile(files[0], encode([trace('joined')[0],message(1,'优化登录验证','user'),
+    message(2,'先试令牌续期。'),message(3,'实测 220 ms，放弃。')]))
+  try {
+    await page.goto(address+'/?session=joined')
+    const scope=page.getByLabel('会话范围',{exact:true})
+    const options=page.locator('.branch-option strong')
+    await expect(options).toHaveText(['令牌续期'])
+    await expect(scope).toHaveCount(0)
+    await writeFile(files[2],encode([link('fork',false),message(5,'先试普通分叉。')]))
+    await writeFile(files[3],encode([link('outer',true,'D:\\outside\\atlas'),message(6,'先试跨目录读取。')]))
+    await writeFile(files[1],encode([link('attached'), message(7,'身份认证报错','user'),
+      message(8,'采用短期凭证，因为避免长时间授权。')]))
+    await expect(scope.locator('option')).toHaveCount(3,{timeout:12000})
+    await expect(options).toHaveText(['令牌续期','短期凭证'])
+    await expect(page.locator('.stage-branch.latest')).toContainText('侧聊 · 实验 attached')
+    await action(page,'本地监听').click()
+    await appendFile(files[1],encode([message(9,'实测 83 ms。现在可以正常登录。')]))
+    await scope.selectOption('main')
+    await expect(options).toHaveText(['令牌续期'])
+    await scope.selectOption('all')
+    await expect(options).toHaveText(['令牌续期','短期凭证'])
+    await expect(page.locator('.route-surface')).not.toContainText('83 ms')
+    await action(page,'暂停监听').click()
+    await expect(page.locator('.stage-branch.latest')).toContainText('83 ms',{timeout:12000})
+    await options.last().click()
+    const detail = page.locator('.route-detail')
+    await expect(detail).toContainText('实验 attached')
+    await expect(detail).not.toContainText('220 ms')
+    await detail.locator('dd.route-citations button').filter({hasText:'83 ms'}).first().click()
+    const modal = page.getByRole('dialog',{name:'侧边会话原始依据'})
+    await expect(modal).toContainText('实测 83 ms。现在可以正常登录。')
+    await page.keyboard.press('Escape')
+    await expect(modal).toHaveCount(0)
+    await action(page,'对话树').click()
+    await expect(page.locator('.prompt-bubble p')).toHaveText(['优化登录验证','身份认证报错'])
+    await expect(page.locator('.chat-header option').last()).toContainText('侧聊')
+    await scope.selectOption({index:2})
+    await expect(page.locator('.prompt-bubble p')).toHaveText(['身份认证报错'])
+    await action(page,'知识边界').click()
+    await expect(page.locator('.knowledge-goal')).toContainText('侧聊')
+    await expect(page.locator('.knowledge-goal')).not.toContainText('优化登录验证')
+    await action(page,'执行树').click()
+    await expect(page.locator('.exec-target').first().locator('option')).toHaveCount(1)
+    await expect(page.locator('.exec-target').first()).toContainText('侧聊')
+    await action(page,'路线树').click()
+    await expect(options).toHaveText(['短期凭证'])
+    await action(page,'导出').click()
+    const report = await page.getByRole('dialog').locator('textarea').inputValue()
+    expect(report).toContain('83 ms')
+    expect(report).not.toMatch(/令牌续期|220 ms|跨目录读取|普通分叉/)
+    await page.keyboard.press('Escape')
+    await scope.selectOption('main')
+    await expect(options).toHaveText(['令牌续期'])
+    await expect(page.locator('.route-surface')).not.toContainText('83 ms')
+    await scope.selectOption({index:2})
+    await expect(options).toHaveText(['短期凭证'])
+    await rm(files[1])
+    await expect(page.getByText('所选侧聊已移出',{exact:true})).toBeVisible({timeout:12000})
+    await expect(options).toHaveCount(0)
+    await scope.selectOption('main')
+    await expect(options).toHaveText(['令牌续期'])
+  } finally { await Promise.all(files.map(f=>rm(f,{force:true}))) }
+})
+
+test('a selected side owns its ratings, detailed views and execution export even for the same knowledge facet',async({page})=>{
+  const files = ['owner','owned'].map(id=>join(home,'sessions','rollout-'+id+'.jsonl'))
+  const scope = page.getByLabel('会话范围',{exact:true})
+  const side = async () => {
+    await page.goto(address+'/?session=owner')
+    await scope.selectOption({index:2})
+    await expect(page.locator('.branch-option strong')).toHaveText(['边缘缓存'])
+  }
+  const facet = page.locator('.topic-link').filter({hasText:'性能与质量的权衡'})
+  try {
+    await writeFile(files[0], encode([trace('owner')[0],message(1,'加快主站访问','user'),
+      message(2,'采用批量读取。实测响应时间为 533 ms。')]))
+    await writeFile(files[1], encode([row(0,'session_meta',{id:'owned',cwd:'D:\\projects\\atlas',title:'图片访问实验',attached_thread:true,forked_from_id:'owner'}),
+      message(3,'优化图片访问','user'),message(4,'采用边缘缓存。实测响应时间为 83 ms。'),cmd(5,'npm test -- images')]))
+    await side()
+    await action(page,'知识边界').click()
+    await facet.click()
+    await expect(page.locator('.topic-rating')).toContainText('标注保存在侧聊')
+    await action(page,'已掌握').click()
+    await scope.selectOption('main')
+    await facet.click()
+    await expect(action(page,'已掌握')).toHaveAttribute('aria-pressed','false')
+    await scope.selectOption({index:2})
+    await facet.click()
+    await expect(action(page,'已掌握')).toHaveAttribute('aria-pressed','true')
+    await action(page,'打开侧聊的技术细节').click()
+    await expect(page.getByTestId('switch')).toHaveText('图片访问实验')
+    await expect(action(page,'技术细节')).toHaveAttribute('aria-pressed','true')
+    await action(page,'目标知识').click()
+    await facet.click()
+    await expect(action(page,'已掌握')).toHaveAttribute('aria-pressed','true')
+    await side()
+    await action(page,'执行树').click()
+    await expect(page.getByLabel('探索回放')).toHaveCount(0)
+    await action(page,'导出').click()
+    const report = await page.getByRole('dialog').locator('textarea').inputValue()
+    expect(report).toContain('优化图片访问')
+    expect(report).not.toMatch(/加快主站访问|批量读取|533 ms/)
+    await page.keyboard.press('Escape')
+    await action(page,'操作明细').click()
+    await expect(page.getByTestId('switch')).toHaveText('图片访问实验')
+    await expect(action(page,'目标画布')).toBeVisible()
+    await side()
+    await action(page,'探索日志').click()
+    await expect(page.getByTestId('switch')).toHaveText('图片访问实验')
+    await expect(page.locator('.workspace.journal')).toContainText('优化图片访问')
+  } finally { await Promise.all(files.map(f=>rm(f,{force:true}))) }
+})
+
+test('a slow history index shows recent anchored tasks without guessing the missing prefix',async({page})=>{
+  const file = join(home,'sessions','rollout-history.jsonl')
+  const filler = Array.from({length:4900},()=>({type:'world_state',payload:{}}))
+  const events = [trace('history')[0],message(1,'修复视频上传','user'),message(2,'先试断点续传。'),
+    ...filler,message(3,'继续','user'),message(4,'又试了并行分块。'),
+    message(5,'加快标签检索','user'),message(6,'我采用了倒排索引，实测 81 ms。')]
+  await writeFile(file,encode(events))
+  let finish!: () => void
+  const stalled = new Promise<void>(resolve=>{ finish=resolve })
+  try {
+    await page.route('**/api',async route=>{
+      if (route.request().postDataJSON().method === 'directions') await stalled
+      await route.continue()
+    })
+    await page.goto(address+'/?session=history')
+    await expect(page.locator('.route-progress')).toContainText('先看最近片段')
+    const options = page.locator('.branch-option strong')
+    await expect(options).toHaveText(['倒排索引'])
+    await expect(action(page,'导出')).toBeDisabled()
+    await options.first().click()
+    await expect(page.locator('.route-detail')).toContainText('81 ms')
+    finish()
+    await expect(page.locator('.route-progress')).toHaveCount(0)
+    await expect(options).toHaveText(['断点续传','并行分块','倒排索引'])
+    await expect(page.locator('.route-detail')).toContainText('81 ms')
+    await expect(action(page,'导出')).toBeEnabled()
+  } finally { finish(); await rm(file,{force:true}) }
+})
+
+test('latest branch is already in view, highlights survive grouping and empty prompts never become tasks',async({page})=>{
+  const file = join(home,'sessions','rollout-recent.jsonl')
+  const events = ['合并购物车','压缩导出文件','优化登录验证','裁剪图片','优化服务器查询','加快页面渲染',
+    '降低请求延迟','升级配置格式','降低系统能耗','提高订单吞吐','缩短检索耗时','显示图片预览','降低搜索延迟']
+  const methods = ['集中结算','分块压缩','令牌续期','居中取景','查询预热','延迟加载','请求合并','版本探测',
+    '异步调度','批量处理','倒排表','缩略图','内存索引']
+  await writeFile(file,encode([trace('recent')[0], ...events.flatMap((t,i)=>[
+    message(i*3+1,t,'user'),message(i*3+2,'先试'+methods[i]+'。'),message(i*3+3,'实测耗时 '+(300-i*10)+' ms。')]),
+    message(50,'继续','user'),message(51,'有其他办法吗','user'),cmd(52,'npm test',0,'42 passed')]))
+  try {
+    await page.setViewportSize({width:420,height:720})
+    await page.goto(address+'/?session=recent')
+    const latest=page.locator('.stage-branch.latest')
+    await expect(latest).toBeInViewport({ratio:.9})
+    await expect(latest).toContainText('内存索引')
+    await expect(latest).toContainText('180 ms')
+    await expect(page.locator('.stage-branch')).toHaveCount(3)
+    await expect(page.locator('.route-wait')).toHaveCount(0)
+    await expect(page.locator('.route-links path[data-age="3"]').first()).toBeAttached()
+    const merge=action(page,'AI 合并同类路线')
+    const count=async()=>page.getByLabel('定位分支',{exact:true}).locator('option').count()
+    const grouped=await count()
+    await expect(merge).toHaveAttribute('aria-pressed','true')
+    await merge.click()
+    await expect.poll(count).toBeGreaterThan(grouped)
+    await merge.click()
+    await action(page,'单任务').click()
+    const tasks=page.getByLabel('切换任务',{exact:true})
+    await expect(tasks.locator('option')).toHaveCount(grouped-1)
+    await expect(tasks).not.toContainText(/继续|有其他办法/)
+    await expect(page.locator('.method-node')).toHaveCount(2)
+    await action(page,'查看全程路线树').click()
+    await page.locator('.stage-nav button').first().click()
+    await expect(page.locator('.stage-branch').first()).toBeInViewport()
+    await appendFile(file,encode([message(60,'压缩音频文件','user'),message(61,'先试可变码率。')]))
+    await expect(action(page,'定位最新路线')).toContainText('有新进展')
+    await page.locator('.stage-nav button').last().click()
+    await expect(latest).toContainText('可变码率')
+    await expect(latest).toBeInViewport({ratio:.9})
+  } finally { await rm(file,{force:true}) }
 })
 
 test('the live brief shows what changed, a comparable result and its sources without moving a selected route',async({page})=>{

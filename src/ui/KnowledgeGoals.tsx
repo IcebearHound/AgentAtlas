@@ -6,8 +6,9 @@ import type { Reference } from '../core/directionFacts.ts'
 import { Blank, MASTERY, masteryKeys, shortDate } from './shared.tsx'
 import type { Overview } from './useDirections.ts'
 
-export function KnowledgeNav({ detailed, back, change, project, session, total }: {
-  detailed: boolean; back?: () => void; change: (detailed: boolean) => void; project?: () => void; session: Session; total: number
+export function KnowledgeNav({ detailed, back, change, project, session, total, sideScope }: {
+  sideScope?: string
+  detailed: boolean; back?: () => void; change: (detailed: boolean) => void; project?: () => void; session: Session; total?: number
 }) {
   return <div className="knowledge-nav">
     <button className="knowledge-back" aria-label="返回上一步" disabled={!back} title="返回上一步 (Alt + ←)" onClick={back}>
@@ -15,11 +16,12 @@ export function KnowledgeNav({ detailed, back, change, project, session, total }
     </button>
     <div className="knowledge-layers" role="group" aria-label="知识层次">
       <button aria-pressed={!detailed} onClick={() => change(false)}><Target size={15}/>目标知识</button>
-      <button aria-pressed={detailed} aria-label="技术细节" onClick={() => change(true)}><Network size={15}/>技术细节<small>{total}</small></button>
+      <button aria-pressed={detailed} aria-label="技术细节" title={total == null ? '打开所选侧聊的技术细节' : undefined}
+        onClick={() => change(true)}><Network size={15}/>技术细节{total != null && <small>{total}</small>}</button>
     </div>
     <div className="knowledge-scope" title={session.title + (session.thread ? ' · ' + session.thread : '')}>
-      <MessageSquareText size={14}/><span>{session.source === 'demo' ? '示例对话' : session.source === 'codex' ? '仅此对话' : '仅此文件'}</span>
-      {session.thread && <code>{session.thread.slice(-8)}</code>}
+      <MessageSquareText size={14}/><span>{sideScope || (session.source === 'demo' ? '示例对话' : session.source === 'codex' ? '仅此对话' : '仅此文件')}</span>
+      {session.thread && !sideScope && <code>{session.thread.slice(-8)}</code>}
     </div>
     {project && <button className="project-knowledge" aria-label="查看项目知识" title={'查看项目知识 · ' + session.project} onClick={project}>
       <FolderOpen size={15}/><span>项目知识</span><ArrowUpRight size={14}/>
@@ -37,9 +39,11 @@ interface Props {
   gaps: boolean
   filter: (value: boolean) => void
   marks: Marks
-  mark: (id: string, value: Mark) => void
+  topicSides: Map<string,Session>
+  sideRatings: Map<string,Marks>
+  mark: (id: string, value: Mark, side?: Session) => void
   reveal: (source: Reference) => void
-  details: () => void
+  details: (side?: Session) => void
   concepts: Concept[]
   concept: (id: string) => void
   scroll: Map<string,number>
@@ -74,9 +78,10 @@ function Section({ topic, kind, reveal }: Pick<Props,'reveal'> & { topic: Topic;
     </button>}
   </section>
 }
-function TopicReader({ topic, marks, mark, concept, concepts, reveal, details, scroll }: Props & { topic: Topic }) {
+function TopicReader({ topic, marks, mark, topicSides, sideRatings, book, concept, concepts, reveal, details, scroll }: Props & { topic: Topic }) {
   const key = topicKey(topic)
-  const rating = marks[key] || { state:'unconfirmed' }
+  const side = topicSides.get(topic.id)
+  const rating = (side ? sideRatings.get(side.id)?.[key] : marks[key]) || { state:'unconfirmed' }
   const evidence = new Set(topic.insights.flatMap(p => p.sources.map(s => s.source.id)))
   const related = concepts.filter(c => c.group !== '语言' && c.group !== '项目模块' && c.group !== '项目术语' &&
     c.entries.some(e => evidence.has(e.id))).slice(0,5)
@@ -95,15 +100,16 @@ function TopicReader({ topic, marks, mark, concept, concepts, reveal, details, s
       <Section key={kind} topic={topic} kind={kind} reveal={reveal}/>)}
     <div className="topic-rating">
       <h3><UserRound size={16}/>我对这个问题的理解</h3>
+      {!!book.sides.streams.length && <small>标注保存在{side ? '侧聊 · ' + brief(side.title,45) : '主对话'}</small>}
       <div className="mastery-select">{masteryKeys.map(k => {
         const { tone, label, icon: Icon } = MASTERY[k]
         return <button key={k} className={tone + (rating.state === k ? ' selected' : '')} aria-pressed={rating.state === k}
-          onClick={() => mark(key,{...rating,state:k})}><Icon size={14}/>{label}{rating.state === k && <Check size={13}/>}</button>
+          onClick={() => mark(key,{...rating,state:k},side)}><Icon size={14}/>{label}{rating.state === k && <Check size={13}/>}</button>
       })}</div>
     </div>
     <div className="topic-links">
       {related.map(c => <button key={c.id} title="同一条记录中提到" onClick={() => concept(c.id)}>{c.label}</button>)}
-      <button onClick={details}>查看技术细节<ChevronRight size={13}/></button>
+      <button onClick={() => details(side)}>{side ? '打开侧聊的技术细节' : '查看技术细节'}<ChevronRight size={13}/></button>
     </div>
   </article>
 }
@@ -146,7 +152,8 @@ export function KnowledgeGoals(props: Props) {
         <div className="topic-list" ref={ref} onScroll={e => scroll.set('index',e.currentTarget.scrollTop)}>
           {list.map(t => {
             const lead = t.insights[0]
-            const state = marks[topicKey(t)]?.state
+            const side = props.topicSides.get(t.id)
+            const state = (side ? props.sideRatings.get(side.id) : marks)?.[topicKey(t)]?.state
             return <button className="topic-link" key={t.id} aria-pressed={t === active} onClick={() => choose(t.id)}>
               <strong>{t.label}{state && state !== 'unconfirmed' && <small className={MASTERY[state].tone}>{MASTERY[state].label}</small>}</strong>
               <span>{lead?.kind === 'proposal' ? '探索中 · ' : lead?.kind === 'open' ? '待确认 · ' : ''}{lead?.text || '等待公开说明'}</span>
@@ -158,7 +165,7 @@ export function KnowledgeGoals(props: Props) {
       </div>
       {active && <TopicReader {...props} key={active.id} topic={active}/>}
     </div> : <Blank icon={Telescope} title="还没有可归纳的结论" hint="只有操作记录时，不把文件或工具当成目标知识。">
-      <button className="btn" onClick={props.details}>查看技术细节</button>
+      <button className="btn" onClick={() => props.details()}>查看技术细节</button>
     </Blank>}
   </section>
 }

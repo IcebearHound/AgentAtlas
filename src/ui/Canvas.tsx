@@ -130,10 +130,19 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
   }
   const begin = (e: PE<HTMLDivElement>) => {
     if (e.button > 1) return
-    if (mouse === 'select' && !space.current && e.button === 0 && e.pointerType === 'mouse' &&
-        (e.target as Element).closest('strong,small,p,code,time,[data-select-text]')) {
-      suppress.current = false
-      return
+    if (mouse === 'select' && !space.current && e.button === 0 && e.pointerType !== 'touch') {
+      // Hit-test the glyph line, not a list of tags. Badges, legends and
+      // direct text in buttons are selectable; padding and icons still drag.
+      const range = document.createRange()
+      for (const child of (e.target as Element).childNodes) {
+        if (child.nodeType !== Node.TEXT_NODE || !child.textContent?.trim()) continue
+        range.selectNodeContents(child)
+        if (Array.from(range.getClientRects()).some(r => e.clientX >= r.left-2 && e.clientX <= r.right+2 &&
+            e.clientY >= r.top-2 && e.clientY <= r.bottom+2)) {
+          suppress.current = false
+          return
+        }
+      }
     }
     const point = xy(e)
     keys.current.set(e.pointerId, point)

@@ -3,6 +3,7 @@ import { Library, codexHome, readPart } from './catalog.ts'
 import { attachReview } from './routeReview.ts'
 import { WindowReader, type Position } from '../core/segments.ts'
 import { readDirectionPage } from '../core/directionFacts.ts'
+import { attachedChats } from '../core/families.ts'
 import { PROJECT_LIMIT, PROJECT_WINDOW, projectHandle, versionOf, type Request, type Response, type Segment } from '../core/types.ts'
 
 /** Only accepts handles returned by the catalog. No client-supplied filesystem paths. */
@@ -18,6 +19,14 @@ export class Observer {
   async request(input: Request): Promise<Response> {
     switch (input?.method) {
       case 'catalog': return this.library.scan(input.archives === true)
+      case 'sides': {
+        const { latest } = await this.locate(input.id)
+        if (latest.source !== 'codex' || latest.archived) throw Error('仅活动的本地对话可以读取侧边会话。')
+        const all = await this.library.scan('refresh-active')
+        const root = all.sessions.find(s => s.id === input.id)
+        if (root?.thread !== latest.thread || root?.scope !== latest.scope) throw Error('对话索引已变化，请重新打开。')
+        return { connected: all.connected, unavailable: all.unavailable, sessions: attachedChats(all.sessions, input.id) }
+      }
       case 'directions': {
         const { latest, read } = await this.locate(input.id)
         return readDirectionPage(latest, read, input.from, input.until)

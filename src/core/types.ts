@@ -57,7 +57,7 @@ export interface Session {
   document?: boolean
   source: 'codex' | 'import' | 'demo' | 'trace'
   parentThread?: string
-  parentKind?: 'spawn' | 'fork'
+  parentKind?: 'spawn' | 'fork' | 'side'
   agent?: string
   agentRole?: string
   model?: string
@@ -82,6 +82,7 @@ export interface Catalog {
 }
 export type Request =
   | { method: 'catalog'; archives?: boolean }
+  | { method: 'sides'; id: string }
   | { method: 'directions'; id: string; from: number; until: number }
   | { method: 'segment'; id: string; start?: number; end?: number; version?: string }
   | { method: 'project'; ids: string[] }

@@ -8,7 +8,7 @@ const terms = await notices()
 const shared = { bundle: true, minify: true, legalComments: 'inline', logLevel: 'info' }
 const web = {
   ...shared, entryPoints: ['src/ui/main.tsx'], jsx: 'automatic',
-  loader: { '.woff2': 'dataurl' }, target: ['chrome110', 'firefox122', 'safari17'],
+  loader: { '.woff2': 'dataurl', '.bin': 'binary' }, target: ['chrome110', 'firefox122', 'safari17'],
 }
 const panel = { ATLAS_PANEL: 'true', ATLAS_VERSION: JSON.stringify(version) }
 const [view] = await Promise.all([

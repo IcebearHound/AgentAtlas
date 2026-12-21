@@ -4,7 +4,7 @@ import { commandKey, measures } from './insights.ts'
 
 // The overview can span thousands of full evidence windows. Keep landmarks and
 // compact intervening work, never the underlying patches, shell output or bodies.
-export interface Reference { id: string; time?: number; turn?: string; order?: number }
+export interface Reference { id: string; time?: number; turn?: string; order?: number; side?: string }
 export interface Statement extends Reference {
   type: 'request' | 'choice' | 'progress' | 'answer' | 'plan'
   text: string

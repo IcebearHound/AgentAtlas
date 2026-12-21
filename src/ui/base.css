@@ -92,6 +92,10 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;margin:0;accent-color
 .banner{padding:6px 18px;gap:12px;background:var(--panel);font-size:12px;justify-content:center;color:var(--muted);border-bottom:1px solid var(--line)}
 .banner.danger{color:var(--red);background:var(--red-bg)}
 .banner button{flex-shrink:0}
+.banner.side-scope{justify-content:flex-start;flex-wrap:wrap;gap:4px 14px;min-width:0;padding:4px 14px}
+.side-scope label{display:flex;gap:6px;align-items:center;white-space:nowrap;max-width:100%}
+.side-scope label svg{flex:none}
+.side-scope select{min-width:0;max-width:min(60vw,440px);padding:4px 5px;color:var(--deep);border:0;background:var(--panel);font:inherit;font-weight:550}
 .banner.slice span{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .banner.slice{flex-wrap:wrap;row-gap:3px}
 .banner.slice .seek-file span{color:var(--muted);font-weight:430;margin-left:4px;font-variant-numeric:tabular-nums}

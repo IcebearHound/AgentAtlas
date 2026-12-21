@@ -164,7 +164,7 @@ function GoalCanvas({ book, position, move, reveal, open, inspect, wide, expand,
           <select aria-label="执行目标" value={task.id} onChange={e => {
             move({task: e.target.value === book.map?.current?.id ? undefined : e.target.value})
             spread(false)
-          }}>{tasks.map((g,i) => <option value={g.id} key={g.id}>{i+1}. {brief(g.title,60)}</option>)}</select>
+          }}>{tasks.map((g,i) => <option value={g.id} key={g.id}>{i+1}. {g.side && '侧聊 · '}{brief(g.title,60)}</option>)}</select>
         </label>
         <div className="exec-nav">
           <button className="icon small" aria-label="上一阶段" disabled={index === 0} onClick={() => choose(stages[index-1].id,false)}><ChevronLeft/></button>

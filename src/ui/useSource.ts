@@ -149,19 +149,19 @@ export function useSource(recover: boolean) {
     return false
   }
   const browsing = position != null
-  const readPrompt = useCallback(async (prompt: Statement) => {
+  const readPrompt = useCallback(async (prompt: Statement, side?: Session) => {
     const {session,entries} = current.current
-    const id = session.id
+    const id = (side || session).id
     let found = entries.find(e => e.id === prompt.id)
     if (!found) {
       const from = Number(prompt.id.slice(id.length + 1))
-      if (!prompt.id.startsWith(id + ':') || !Number.isSafeInteger(from) || from < 0 || from >= current.current.start) throw Error()
+      if (!prompt.id.startsWith(id + ':') || !Number.isSafeInteger(from) || from < 0 || from >= (side?.size ?? current.current.start)) throw Error()
       const file = files.current.get(id)
       const part = file ? await new WindowReader(id).get(session,async (at,n) =>
         new Uint8Array(await file.slice(at,at+n).arrayBuffer()),{from}) : await request<Segment>({method:'segment',id,start:from})
       found = part.entries.find(e => e.id === prompt.id)
     }
-    if (current.current.session.id !== id || found?.kind !== 'task' || !found.text?.startsWith(prompt.text)) throw Error()
+    if (current.current.session.id !== session.id || found?.kind !== 'task' || !found.text?.startsWith(prompt.text)) throw Error()
     return found.choice ? found.text.replace(/^用户选择：/,'') : found.text
   }, [])
   const earlierDirections = useCallback((s: Session, from: number, until: number) => {

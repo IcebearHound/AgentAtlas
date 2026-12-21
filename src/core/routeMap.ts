@@ -1,7 +1,11 @@
-import { basisLabel, buildSolutions, stateLabel, type Proof, type Solution, type State } from './solutions.ts'
+import { basisLabel, buildSolutions, isAdopted, stateLabel, type Proof, type Solution, type SolutionTree, type State } from './solutions.ts'
+import { resultLine, supportingOnly, whyLine } from './solutionEvidence.ts'
+import { attributeTopics, mergeTopics } from './semanticTopics.ts'
+import type { TopicEncoder } from './topicEncoder.ts'
+import { exploration, type Stage } from './exploration.ts'
 import type { Reference, Statement } from './directionFacts.ts'
 import { concise, prose, sentences } from './directionText.ts'
-import type { DirectionMap } from './directions.ts'
+import type { Direction, DirectionMap } from './directions.ts'
 import { safe } from './report.ts'
 import { brief } from './types.ts'
 import { progressFor, type Progress } from './progress.ts'
@@ -12,7 +16,11 @@ export interface Citation { source: Reference; label: string; text: string; quot
 export interface RouteDecision {
   state: RouteState
   why?: string
+  whyLabel?: string
+  whySource?: Reference
   finding?: string
+  findingLabel?: string
+  findingSource?: Reference
   decision?: string
   code?: { version: string; commit: string; file: string }
   evidence: Citation[]
@@ -23,6 +31,12 @@ export interface RouteNode {
   caption?: string
   goal?: string
   taskId?: string
+  section?: boolean
+  request?: Statement
+  members?: {id:string; title:string; side?:string}[]
+  continuation?: string
+  side?: string
+  event?: Reference
   detail?: RouteDecision
   children: RouteNode[]
 }
@@ -40,10 +54,12 @@ export interface RouteMap {
   focus?: string
   reviewed: number
   count: number
-  missing: { id: string; title: string; current?: boolean; statement?: Citation }[]
+  missing: { id: string; title: string; side?: string; group?: string; current?: boolean; statement?: Citation }[]
   start?: number
   end?: number
   latest?: string
+  stages: Stage[]
+  originalTopics: number
   recent?: Progress
 }
 
@@ -63,22 +79,29 @@ function quote(source: Statement, text: string) {
   return (position ? '…' : '') + brief(match.slice(position).trim(), 230)
 }
 
-function automatic(s: Solution, taskId: string): RouteNode {
+function automatic(s: Solution, taskId: string, side?: string): RouteNode {
   const evidence: Citation[] = []
   const describe = (p?: Proof) => p && (p.basis === 'inferred' ? '推断：' : '') + p.text
-  for (const p of [s.origin, s.why, s.finding, s.decision, ...s.evidence]) {
+  const why = whyLine(s), result = resultLine(s)
+  for (const p of [s.origin, why?.proof, result?.proof, s.decision, s.finding, ...s.evidence]) {
     if (!p) continue
     const source = p.source
     const statement = 'type' in source && ('text' in source) && p.basis !== 'example' ? source as Statement : undefined
     const fragment = statement && quote(statement, p.text)
     const label = statement?.type === 'progress' ? '公开进展' : statement?.type === 'answer' ? '公开回复' :
+      statement?.type === 'request' ? '原始目标' :
       statement?.type === 'plan' ? '公开计划' : basisLabel[p.basis]
     const text = fragment || p.text
     if (evidence.some(e => e.source.id === source.id && e.text === text)) continue
     evidence.push({ source, label, text, quote: !!fragment })
   }
-  return { id: s.id, title: s.title, taskId, children: [], detail: {
-    state: s.state, why: describe(s.why), finding: describe(s.finding), decision: describe(s.decision), evidence,
+  const event = [s.decision,s.finding,s.effect?.proof].reduce<Reference>((latest,p) => p && p.basis !== 'inferred' &&
+    (p.source.order ?? 0) > (latest.order ?? 0) && !supportingOnly(p.text) &&
+    !('type' in p.source && p.source.type === 'check') ? p.source : latest, s.origin.source)
+  return { id: s.id, title: s.title, taskId, side, event, children: [], detail: {
+    state: s.state, why: describe(why?.proof), whyLabel:why?.label, whySource:why?.proof.source,
+    finding: describe(result?.proof), findingLabel:result?.label, findingSource:result?.proof.source,
+    decision: describe(s.decision), evidence,
   } }
 }
 
@@ -106,47 +129,60 @@ export function goalName(title: string, prompt?: string) {
 
 // A review covers a prefix ending at a public statement. Never merge older
 // conclusions back into newer work, even if a follow-up belongs to the same task.
-export function buildRouteMap(map: DirectionMap, title: string, review?: RouteReview): RouteMap {
+export function buildRouteMap(map: DirectionMap, title: string, review?: RouteReview, encoder?: TopicEncoder,
+  trees?: Map<string, SolutionTree>): RouteMap {
   const roots = [...(review?.roots || [])]
   const reviewed = flattenRoutes(roots).filter(n => n.detail).length
   const result: RouteMap = { title: review?.title || title, subtitle: review?.subtitle, roots,
-    reviewed, count: reviewed, focus: review?.focus, missing: [], recent: progressFor(map) }
-  let latestOrder = -1
+    reviewed, count: reviewed, focus: review?.focus, missing: [], stages:[],originalTopics:0,recent: progressFor(map) }
+  const lastRoot = new Map<string,string>()
+  const history = new Map<string,Direction[]>()
   for (const goal of map.goals) {
+    const stream = (goal.request || goal.facts[0])?.id.split(':')[0] || goal.id
+    const previous = history.get(stream) || []
+    if (encoder) history.set(stream, [...previous.slice(-11),goal])
     for (const f of [goal.request,...goal.facts]) if (f?.time != null) {
       result.start = Math.min(result.start ?? f.time, f.time)
       result.end = Math.max(result.end ?? f.time, f.time, f.type === 'work' ? f.lastEdit?.time ?? f.time : f.time)
     }
-    const newer = (f: Reference) => !review || Number(f.id.slice(f.id.lastIndexOf(':') + 1)) > review.through
+    const newer = (f: Reference) => !review || !!goal.side || Number(f.id.slice(f.id.lastIndexOf(':') + 1)) > review.through
     const facts = review ? goal.facts.filter(newer) : goal.facts
     const fresh = goal.request && newer(goal.request)
     if (!fresh && !facts.some(f => f.type !== 'end')) continue
-    const tree = buildSolutions({ ...goal, facts })
+    const tree = (!review && trees?.get(goal.id)) || buildSolutions({ ...goal, facts })
     if (!tree.routes.length) {
       // A trailing check or a file read after the review boundary is not
       // another unanswered task. A new request still deserves a visible gap.
       if (review && !fresh && !facts.some(f => f.type === 'request')) continue
       const statement = facts.findLast(f => f.type === 'progress' || f.type === 'answer' || f.type === 'plan')
       const excerpt = statement && 'text' in statement && sentences(statement.text)[0]
-      result.missing.push({ id: goal.id, title: goal.title, current: goal.current && !goal.ended,
+      result.missing.push({ id: goal.id, title: goal.title, side:goal.side, current: goal.current && !goal.ended,
         statement: excerpt && statement ? { source: statement, label: statement.type === 'answer' ? '公开回复' : '公开进展',
           text: brief(prose(excerpt), 116) } : undefined })
       continue
     }
-    const group: RouteNode = { id: 'task/' + goal.id, title: goalName(goal.title, goal.request?.text), goal: goal.title, taskId: goal.id, children: [] }
+    const group: RouteNode = { id: 'task/' + goal.id, title: goalName(goal.title, goal.request?.text), goal: goal.title,
+      taskId: goal.id, side:goal.side, children: [] }
+    if (/^(?:请)?(?:参考|接着|沿用|照着|按照?|继续用)(?:上(?:一[轮条版次]|述|面|图)|刚才|之前|前面|这个|原来)(?:.{0,12})(?:[，,。；; \n]|$)/.test(goal.request?.text || '') &&
+        !/(?:新增|另外|另一个|独立|新任务|新项目|新建|换个)/.test(goal.title)) {
+      group.continuation = lastRoot.get(stream) || (goal.side ? undefined : review?.roots.at(-1)?.id)
+    }
+    lastRoot.set(stream,goal.id)
     const areas = new Map<string, RouteNode>()
-    const nodes = new Map(tree.routes.map(s => [s.id, automatic(s, goal.id)]))
+    const aims = encoder && attributeTopics(tree,previous,encoder)
+    const nodes = new Map(tree.routes.map(s => [s.id, automatic(s, goal.id, goal.side)]))
     for (const s of tree.routes) {
-      const order = Math.max(...[s.origin, s.why, s.finding, s.decision].map(p => p?.source.order ?? -1))
-      if (order >= latestOrder) { result.latest = s.id; latestOrder = order }
       let parent = s.parent ? nodes.get(s.parent)! : group
-      if (!s.parent && s.area && !group.title.includes(s.area)) {
-        if (!areas.has(s.area)) {
-          const area: RouteNode = { id: 'area/' + s.id, title: s.area, taskId: goal.id, children: [] }
+      const aim = aims?.get(s.id)
+      const name = aim?.title || (s.area && !/^已(?:经)?(?:验证|确认|实测)/.test(s.area) ? s.area : undefined)
+      if (!s.parent && name && name.length <= 28 && !group.title.includes(name) &&
+          !/^(?:Agent|插件|项目|首屏|系统|这里|前端|后端|合并)$/i.test(name)) {
+        if (!areas.has(name)) {
+          const area: RouteNode = { id: 'area/' + s.id, title:name, taskId:goal.id, section:!!aim, request:aim?.request, side:goal.side, children: [] }
           group.children.push(area)
-          areas.set(s.area, area)
+          areas.set(name,area)
         }
-        parent = areas.get(s.area)!
+        parent = areas.get(name)!
       }
       parent.children.push(nodes.get(s.id)!)
     }
@@ -172,13 +208,43 @@ export function buildRouteMap(map: DirectionMap, title: string, review?: RouteRe
     result.count += tree.routes.length
     if (!review?.focus && tree.focus) result.focus = tree.focus.id
   }
+  result.originalTopics = roots.length
+  if (encoder) result.roots = mergeTopics(roots, encoder, result.missing)
+  result.stages = exploration(map, result.roots, result.recent)
+  result.latest = result.stages.at(-1)?.id
   return result
+}
+
+/** Use the same topic projection for the canvas selector. Keep only real
+ * methods and their own task references, even when a recap spans topics. */
+export function taskTrees(map: DirectionMap, encoder?: TopicEncoder) {
+  const trees = map.goals.map(buildSolutions).filter(t => t.routes.length)
+  if (!trees.length) return trees
+  const methods = new Map(trees.flatMap(t => t.routes.map(s => [s.id,s] as const)))
+  const lookup = new Map(map.goals.map(g => [g.id,g]))
+  const projected = buildRouteMap(map, map.top, undefined, encoder, new Map(trees.map(t => [t.task.id,t])))
+  if (!encoder) {
+    const latest = trees.find(t => t.routes.some(r=>r.id===projected.latest))
+    if (latest) latest.latest = true
+    return trees
+  }
+  return projected.roots.flatMap(root => {
+    const goal = root.taskId && lookup.get(root.taskId)
+    const routes = flattenRoutes([root]).flatMap(n => methods.get(n.id) || [])
+    if (!goal || !routes.length) return []
+    const adopted = routes.filter(isAdopted)
+    const focus = routes.find(r => r.id === projected.latest) || adopted.at(-1) || routes.at(-1)
+    const section = root.id.startsWith('area/')
+    const task = section || root.members?.length || root.title !== goalName(goal.title,goal.request?.text)
+      ? { ...goal, id:root.id, title:root.title, side:root.side, request:section ? root.request : goal.request } : goal
+    return [{ task, routes, adopted, focus, latest:focus?.id === projected.latest }]
+  })
 }
 
 export function finding(node: RouteNode) {
   const d = node.detail
   if (!d) return node.caption
-  const value = [d.finding, d.decision, d.why].find(v => v && v !== node.title && v !== routeStates[d.state])
+  const value = [d.finding, d.decision, d.whyLabel !== '任务目标' && d.why || undefined].find(v => v && v !== node.title && v !== routeStates[d.state])
   return value && brief(value, 100)
 }
 
@@ -202,7 +268,8 @@ export function filterRoutes(roots: RouteNode[], term: string, outcome: Outcome 
   if (!term && outcome === 'all') return roots
   return roots.flatMap(node => {
     const d = node.detail
-    const matched = !term || [node.title, node.goal, node.caption, d && routeStates[d.state], d?.why, d?.finding, d?.decision,
+    const matched = !term || [node.title, node.goal, node.caption, node.side, ...(node.members?.map(m => m.title) || []),
+      d && routeStates[d.state], d?.why, d?.finding, d?.decision,
       d?.code?.file, d?.code?.version, d?.code?.commit, ...(d?.evidence.map(e => e.text) || [])]
       .some(s => s?.toLowerCase().includes(term))
     if (matched && outcome === 'all') return [node]
@@ -214,9 +281,18 @@ export function filterRoutes(roots: RouteNode[], term: string, outcome: Outcome 
 export function routeReport(map: RouteMap, scope: string) {
   const lines = ['# 全程路线树 · ' + safe(map.title), '', scope + ' · ' + map.count + ' 条路线',
     ...(map.reviewed ? ['本地复盘：' + map.reviewed + ' 条 · ' + safe(map.subtitle) + '（引文已匹配）'] : []), '']
+  if (map.stages.length) {
+    lines.push('## 最近探索','')
+    for (const [i,s] of map.stages.entries()) {
+      lines.push((i+1)+'. **'+safe(s.topic)+'** · '+safe(s.problem), '   - 尝试：'+safe(s.method))
+      if (s.result) lines.push('   - '+s.result.label+'：'+safe(s.result.text))
+      if (s.followUp) lines.push('   - 同主题后续观察：'+safe(s.followUp.text)+'（'+safe(s.followUp.source.id)+'）')
+    }
+    lines.push('')
+  }
   const r = map.recent
   if (r) {
-    lines.push('## 最近进展 · ' + r.state,'')
+    lines.push('## 补充验证 · ' + r.state,'')
     const item = (label:string, value:Progress['activity']) => {
       if (value) lines.push('- '+label+'：'+safe(value.text)+'（'+safe(value.source.id)+'）')
     }
@@ -232,12 +308,13 @@ export function routeReport(map: RouteMap, scope: string) {
   function visit(node: RouteNode, indent = '') {
     const d = node.detail
     const source = node.taskId ? '自动归纳' : '本地复盘'
-    lines.push(indent + '- **' + safe(node.goal || node.title) + '**' + (d ? ' · ' + routeStates[d.state] + ' · ' + source : '') +
+    lines.push(indent + '- **' + safe(node.members ? node.title : node.goal || node.title) + '**' + (d ? ' · ' + routeStates[d.state] + ' · ' + source : '') +
+      (node.side ? ' · 侧聊：'+safe(node.side) : '') +
       (node.caption ? ' · ' + safe(node.caption) : ''))
     if (d) {
-      const add = (label: string, value?: string) => lines.push(indent + '  - ' + label + '：' + safe(value || '未记录'))
-      add('尝试动机', d.why)
-      add('实际发现', d.finding)
+      const add = (label: string, value?: string) => value && lines.push(indent + '  - ' + label + '：' + safe(value))
+      add(d.whyLabel || '尝试动机', d.why)
+      add(d.findingLabel || '实际发现', d.finding)
       add('最终取舍', d.decision)
       if (d.code) add('代码位置', [d.code.version, d.code.commit, d.code.file].join(' · '))
       for (const e of d.evidence) add('依据 · ' + e.label, e.text + '（' + e.source.id + '）')
@@ -245,6 +322,6 @@ export function routeReport(map: RouteMap, scope: string) {
     node.children.forEach(n => visit(n, indent + '  '))
   }
   map.roots.forEach(n => visit(n))
-  if (map.missing.length) lines.push('', '## 尚未识别出技术路线的任务', '', ...map.missing.map(g => '- ' + safe(g.title)))
+  if (map.missing.length) lines.push('', '## 仅有上下文的请求（保留在对话树）', '', ...map.missing.map(g => '- ' + safe(g.title)))
   return lines.join('\n')
 }

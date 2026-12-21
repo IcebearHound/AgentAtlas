@@ -1,4 +1,5 @@
 import { hierarchy, tree } from 'd3-hierarchy'
+import { resultLine } from '../core/solutionEvidence.ts'
 import { isAdopted, type Solution, type SolutionTree } from '../core/solutions.ts'
 import type { Box, Bounds } from './Canvas.tsx'
 
@@ -50,14 +51,15 @@ export function layout(data: SolutionTree, folded: Set<string>, size: Bounds) {
   const cardWidth = sideways ? Math.max(162, width * .62) : Math.max(narrow ? 111 : 151, Math.min(projected, columns <= 2 ? 246 : 218))
   const thin = cardWidth < 156
   const compact = !sideways && (structure.height >= 3 && short || structure.height >= 2 && (height < 385 || projected < 110) || columns > 5)
-  const nodeHeight = compact ? 88 : sideways ? (short ? 99 : 113) : (thin ? 128 : short ? 116 : 128)
+  // Narrow cards need two lines each for both the name and the rationale.
+  const nodeHeight = compact ? 88 : sideways ? (short ? 99 : 113) : short ? 120 : cardWidth < 188 ? 146 : 128
   const rootHeight = sideways ? 126 : data.task.title.length > 17 ? 84 : 68
   const rootWidth = sideways ? Math.min(155, Math.max(100, width * .245)) : Math.min(328, Math.max(216, data.task.title.length * 17 + 64))
   const levels = structure.height
   if (!sideways && !compact) for (const node of structure.leaves()) {
     const { route, count, id, chosen } = node.data
     const room = node.depth < levels || node.depth === 1 && height >= 370 || node.depth === 2 && height >= 606
-    if (room && route && !count && (route.finding || route.decision)) {
+    if (room && route && !count && (resultLine(route) || route.decision)) {
       node.data.children = [{ id: id + '/finding', kind: 'finding', route, parent: id, chosen }]
     }
   }
@@ -70,7 +72,7 @@ export function layout(data: SolutionTree, folded: Set<string>, size: Bounds) {
     info.set(id, n.data)
     const color = route ? 'var(--' + solutionColor(route) + ')' : 'var(--primary)'
     if (kind === 'root') return { id, x: 0, y: 0, w: rootWidth, h: rootHeight, color }
-    const h = kind === 'route' ? nodeHeight : thin ? 104 : 88
+    const h = kind === 'route' ? nodeHeight : 98
     const y = rootHeight / 2 + gapY + (n.depth - 1) * (nodeHeight + gapY) + h / 2 - (kind === 'finding' ? gapY * .35 : 0)
     return { id, color, h, w: cardWidth, x: sideways ? rootWidth / 2 + 34 + cardWidth / 2 : n.x, y: sideways ? n.x : y }
   })

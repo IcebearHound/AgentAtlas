@@ -106,7 +106,7 @@ export function conversation(map: DirectionMap): Conversation {
   }
   for (const g of map.goals) {
     const questions = prompts.get(g.id) || []
-    const branch: MessageBranch = { id:g.id, title:goalName(g.title,g.request?.text), turns:[] }
+    const branch: MessageBranch = { id:g.id, title:(g.side ? '侧聊 · ' : '') + goalName(g.title,g.request?.text), turns:[] }
     // Partition using input order, not timestamps or command counts. A delayed
     // answer that belongs to an earlier goal stays under that goal.
     let cursor = 0

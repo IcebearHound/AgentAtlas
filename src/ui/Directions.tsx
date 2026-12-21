@@ -223,7 +223,7 @@ export function Directions({ book, inspect, complete, reset, following, toggle, 
               <button className="goal-top" onClick={() => choose(g.id)} aria-expanded={open}>
                 <span className="goal-number">{ordinal(goals.indexOf(g))}</span>
                 <span className="goal-main">
-                  <span className="goal-heading"><strong>{g.title}</strong>
+                  <span className="goal-heading"><strong>{g.side && '侧聊 · '}{g.title}</strong>
                     <span className="goal-state">{!complete && state === '当前' ? '当时' : state}</span>{split ? <ChevronRight size={16}/> : <ChevronDown size={16}/>}</span>
                   {(!open || split) && <Forks goal={g} />}
                   {!duplicate && text && text !== g.title && text !== state && <span className="goal-outcome">

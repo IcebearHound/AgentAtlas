@@ -23,9 +23,15 @@ const columns: [keyof Comparison, RegExp][] = [
   ['decision', /^(?:(?:最终|最后)?(?:取舍|决策|结论|处置|去留|选择|状态|处理|是否采用|采用)(?:及原因|与理由|和理由|及理由)?|(?:final )?(?:decision|status|verdict|choice|disposition))$/i],
   ['reason', /^(?:(?:为什么|为何)(?:放弃|选用|选择|采用)(?:[／/]采用)?|(?:放弃|取舍|选择|采用|决策|淘汰|转向)(?:原因|理由|依据)|理由|原因|reason|rationale|why (?:rejected|adopted|chosen|dropped))$/i],
 ]
+// Match whole missing-value markers, never the start of a factual failure
+// ("无法读取目录", "无匹配项" and "没有改善" are observations).
+export function emptyField(value: string) {
+  const text = value.trim().replace(/[。.!！]+$/,'')
+  return !text || /^(?:[-—–…]+|(?:暂|尚)?无(?:结果|记录|数据|结论|结果记录|动机记录)?|(?:尝试动机|动机|原因|效果|实际结果|结果|结论|取舍)?(?:暂未|尚未|未|没有)(?:记录|提供|说明|填写)(?:实际结果|尝试动机|结果|原因|动机)?|暂无数据|未知|n\/a|unknown|not (?:recorded|available|provided)|no (?:result|record|data)s?)$/i.test(text)
+}
 function cells(line: string) {
   return line.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map(s =>
-    prose(s.replaceAll('\\|', '|').replace(/<br\s*\/?>/gi, '；')).replace(/^(?:[-—–]+|未记录|无|n\/a)$/i, ''))
+    prose(s.replaceAll('\\|', '|').replace(/<br\s*\/?>/gi, '；'))).map(s => emptyField(s) ? '' : s)
 }
 const stripCode = (text: string) => text.replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, '')
 export function comparisons(text: string) {
@@ -46,7 +52,7 @@ export function comparisons(text: string) {
       if (values.length !== keys.length) break
       const row: Comparison = { title: '' }
       keys.forEach((key, j) => { if (key && values[j]) row[key] = values[j] })
-      if (row.title && (row.why || row.finding || row.decision || row.reason)) rows.push(row)
+      if (isMethod(row.title) && (row.why || row.finding || row.decision || row.reason)) rows.push(row)
     }
     i--
   }
@@ -76,12 +82,18 @@ export function resolution(text: string, decisionCell = false): Resolution | und
 // Split only at clause boundaries. Preserve decimals, versions, argument lists
 // and compound names. The reducer keeps each reason on its side of a switch.
 const legend = /^[^\p{L}\p{N}]*(?:已(?:采用|放弃|转向|落地|回退|尝试|选定)|仅(?:提出|作辅助)|未选用|待复验|检查通过|未通过|有补丁|adopted|discarded|proposed|replaced)\s*(?:$|[：:—–-])/iu
+export function isMethod(title: string) {
+  title = title.trim().replace(/^(?:(?:方案|路线|选项|option|approach)\s*)?(?:[A-Z]\d*|\d+|[一二三四五六七八九十])\s*(?:[:：、.·–—-]|(?=\p{Extended_Pictographic}))\s*/iu,'')
+  return /[\p{L}\p{N}]/u.test(title) && !legend.test(title) && !emptyField(title) &&
+    !/^(?:图例|颜色说明|状态说明|待验证|尚未尝试|未解决|已解决|未决定|效果|解释|失败原因|采用依据|未定案|执行证据|原始依据|legend)$/i.test(title)
+}
 export function publicLines(text: string) {
   const lines = stripCode(text).split('\n').filter(line =>
     !/^\s*(?:[|>]|[-*]?\s*\[(?:x| )\]|-{2,}\s*\|)/i.test(line) && !/\|.*\|/.test(line) &&
     // Keep explicit decisions like “- 已采用：事件订阅”. A color-key
     // entry such as “- 🔴 已放弃：展示失败原因” is only a legend.
-    !(/^\s*(?:(?:[-+*•]|\d+[.)、])\s+)?\**\p{Extended_Pictographic}/u.test(line) && legend.test(prose(line))))
+    !((/\p{Extended_Pictographic}|[✓✔✗↘●○]/u.test(line) || /(?:图例|色标|表示|代表|用于展示|说明颜色|高亮最终)/.test(line)) &&
+      legend.test(prose(line).replace(/^(?:图例|颜色说明|状态说明)[：:]\s*/, ''))))
   // A bare bullet label is a candidate only inside a comparative list. A
   // changelog, installation guide or "next steps" list is not an experiment.
   const bullets = lines.map(line => {
@@ -112,12 +124,12 @@ export function publicLines(text: string) {
 
 export const named = /^(?:技术)?(?:方案|路线|选项|路径|方向|实验|option|approach|path|route|strategy|alternative)\s*([A-Z]\d*|\d+|[一二三四五六七八九十])(?:\s*[.、:：·\-–—)）]\s*|\s+)(.+)$/i
 export const whyCue = /^(?:尝试(?:原因|动机|理由)|动机|原因|假设|目标|为什么(?:要)?试|理由|预期|why(?: try)?|rationale|motivation|hypothesis)\s*[：:]\s*(.+)/i
-export const findingCue = /^(?:发现|验证|观察|结果|证据|实测|测试结果|实际发现|局限|限制|问题|evidence|finding|observation|result|outcome)\s*[：:]\s*(.+)/i
+export const findingCue = /^(?:发现|验证|观察|结果|效果|证据|实测|测试结果|实际(?:发现|效果|结果)|局限|限制|问题|evidence|finding|observation|result|outcome|impact)\s*[：:]\s*(.+)/i
 export const decisionCue = /^(?:取舍|结论|决策|去留|最终方案|最后选择|最终选择|decision|verdict|final choice|status)\s*[：:]\s*(.+)/i
 export const rationale = /^(?:为什么|为何|why )?(放弃|淘汰|弃用|排除|采用|选定|选择|选用|保留|rejected|dropped|chosen|adopted)(?:的?(?:原因|理由|依据))?\s*[：:]\s*(.+)/i
 export const discardName = /^(?:我(?:们)?)?(?:所以|于是|因此|最终|后来|最后|决定|已)?(?:放弃了?|排除了?|淘汰了?|弃用了?|(?:I |we )?(?:dropped|discarded|rejected|ruled out) )\s*([^，,。:：]{1,48})$/i
 export const motive = /^(?:是?因为|由于|为了|目的是|希望(?:能|通过)?|以便|旨在|好处是|考虑到|这样可以|借此|用于|想通过|看中(?:的)?是|避免|来(?:解决|减少|降低|避免)|便于|只需|无需|能(?:直接|复用|避免|减少|降低)|because (?:of )?|to (?:avoid |reduce |save |prevent |allow |improve |keep |reuse |limit |isolate |support |cut |speed |get |make |ensure )|so that )/i
-export const observed = /(?:实测|基准显示|已验证|确认了|发现|测得|可以正常|能正常|达标|已通过|[下降至为]\s*\d+(?:\.\d+)?\s*(?:%|ms|秒|倍)|\d+(?:\.\d+)?\s*(?:ms\b|%|秒|毫秒|MB\b)|\b(?:found|measured|works|passed|confirmed|observed|reduced|improved|succeeded|resulted in)\b)/i
+export const observed = /(?:实测|基准显示|已验证|确认了|发现|测得|可以正常|能正常|已经能|现已支持|已(?:经)?恢复正常|达标|已通过|[下降至为]\s*\d+(?:\.\d+)?\s*(?:%|ms|秒|倍)|\d+(?:\.\d+)?\s*(?:ms\b|%|秒|毫秒|MB\b)|\b(?:found|measured|works|passed|confirmed|observed|reduced|improved|succeeded|resulted in)\b)/i
 
 export interface Attempt {
   title: string
@@ -126,6 +138,7 @@ export interface Attempt {
   base?: string
   tail?: string
   alternative?: string
+  issue?: string
   area?: string
   /** A stated change to an already running implementation, not a passing check. */
   implemented?: boolean
@@ -162,7 +175,7 @@ const head: [Attempt['kind'],RegExp][] = [
 function phrase(kind: Attempt['kind'], value: string, extra: Partial<Attempt> = {}): Attempt | undefined {
   const [first, ...rest] = value.trim().split(/[,，]|[：:]\s*(?=(?:便于|动机|实测|可以|只需|能够|避免|因为|为[了使]|希望|无需|达标|失败|为了|未|优点))|(?<!\d)[（(](?=[^）)]*(?:已|因|实测|放弃|采用|未))|\s+(?=to (?:avoid|reduce|keep|prevent|allow|save|speed|improve|limit|reuse|support|cut|isolate|ensure)\b)|(?=(?:因为|为了|以便|来减少|来避免|来解决|来降低|从而|因[^，,]+(?:放弃|被弃)))/i)
   const title = clean(first.replace(/^(?:先|采用|使用|用(?=\s|[A-Za-z「“]))\s*/,'').replace(/(?:，?但)?(?:因此|所以)?(?:已放弃|已排除|已采用)$/,'').replace(/\s+后$/,''))
-  if (!/[\p{L}\p{N}]/u.test(title) || legend.test(title)) return
+  if (!isMethod(title)) return
   if (!title || title.length > 80 || /^(?:这(?:套|个|条|种|一|样|里)|该(?:方案|方法|策略|路线)|它|原方案|当前|上面|如下|此方案|其他|另一种|以下|的|了|一下|同一|一些|几种|多种|两种|一个|没|是否|能否|the following|this (?:one|approach|solution|option)|it$)|验证能否|验证能还原|确认是否/i.test(title)) return
   if (/^(?:什么|哪些|哪条|哪一个|哪种|哪个|还是|此处|点击|这里|方式|原因|why |which |what )/i.test(title)) return
   if (/^(?:测试|检查|验证|查看|读[取文]|打开|运行|执行|重跑|确认|搜索|定位|观察|看一下|查一下|修复一下|重新运行|读取|查找|查看|跑一遍|npm |npx |git |cat |ls |rg |node |python |run |rerun |check |verify |read |inspect |look |test )/i.test(title)) return
@@ -170,7 +183,21 @@ function phrase(kind: Attempt['kind'], value: string, extra: Partial<Attempt> = 
 }
 export function attempt(line: string): Attempt | undefined {
   if (conditional.test(line)) return
+  const recap = line.match(/^([^：:，,。]{2,16})[：:]\s*((?:默认|现在|已经?|支持|按|仅|只|基于|保留|实时|采用|自动|从.{2,16}和|使用|通过|只读|合并|把|将)[^，,。]{2,43})(?:[，,](.*))?$/)
+  if (recap && !/^(?:图例|任务|目标|状态|技术路线|版本|测试|验证|注意|方法|结果|结论|发现|提醒|示例|下一步|方案|取舍|实际|说明|建议|例如|解释|检查|安装|下载|使用|部署|选择|实现|观察|变化|原因|预期|影响|风险|限制|入口|参考|命令|尝试|最终|选项|改动|证据|计划|操作|修复|待|实测|分支|路线$|[a-z]\d*$)/i.test(recap[1]) &&
+      !whyCue.test(line) && !decisionCue.test(line) && !rationale.test(line) && !legend.test(line) &&
+      !/(?:^我|^你|[「“"'」”]|加了|加入|增加|现在|曾经|已经|现已|发现|开发了|试了|实现了|改为|切换到|遇到|例如)/.test(recap[1]) &&
+      !/(?:^如何|^是否|哪个|演示|怎么|为什么|哪些|下次|可能|暂未|测试通过)/.test(recap[2])) {
+    return phrase('implement',recap[2],{area:recap[1],tail:recap[3],implemented:true})
+  }
   const lineBody = line.replace(lead, '').trim()
+  // In "修复了 X：切换账户时，缓存现在按账户分开" the defect and the
+  // condition describe the problem; neither is the technical approach.
+  const fix = lineBody.match(/^(?:补上|修复|修好|修正|解决|处理|改掉)了(?:一[处个项])?([^，,：:]{2,26})[：:]\s*([^，,：:]{2,20}(?:时|后|期间|模式下|情况下))[，,]\s*([^，,。]{4,46})(?:[，,](.*))?$/)
+  if (fix && /现在|改为|采用|不再|改成|已经|默认|只(?:读|写|用|保|处理)|按.{1,15}(?:区分|保存|分开)/.test(fix[3]) &&
+      !conditional.test(fix[3]) && !proposed.test(fix[3])) {
+    return phrase('implement',fix[3],{issue:fix[1] + ' · ' + fix[2], tail:fix[4], implemented:true})
+  }
   // Checking an existing build with a tool is execution evidence. A named
   // alternative or explicit choice of a testing strategy still counts.
   if (/^(?:先|再)?(?:用|使用|通过).{1,35}?(?:复查|复核|复验|复测|重跑|重新验证|重新检查|再跑一次)|^(?:using|used?) .{1,60}? to (?:rerun|recheck|retest|re-verify)\b/i.test(lineBody)) return
@@ -217,6 +244,9 @@ function implementationAttempt(line: string): Attempt | undefined {
       /(?:一下|的测试|的用例|测试用例|单元测试|端到端测试|覆盖率|回归测试|看看|配置验证|依次检查|确认一下|这个问题|这两处|做清楚|进行验证|是否|完毕|通过了|已完成|^the same\b|^a test\b|\b(?:the (?:tests?|checks?)|to (?:check|test|verify))\b)/i.test(title)) return
     return phrase('implement', title, { ...(rest.length ? {tail: rest.join('，')} : {}), ...extra })
   }
+  const integrated = body.match(/^([^，,：:]{2,22}?)(?:已(?:经)?|现已)(接入|集成到|并入|迁到|打进|内置在|并进|嵌入|合入|打包进|迁移至|纳入|拆成|单独放进|从.{2,15}迁移到)(.{2,22})$/)
+  if (integrated && !/^(?:我|你|现在|这里|这次|已|曾经|上次|如果|本地包|更新包|v?\d)/.test(integrated[1]))
+    return value(integrated[1]+integrated[2]+integrated[3],{implemented:true})
   const add = verb.match(/^(?:新?加了|新增了?|补上了|加上了|加入了|增加了|引入了?|接通了|实现了|接入了|落地了|集成了|补齐了|补了|启用了|部署了)(.+)$/)
   if (add) return value(add[1])
   const feature = body.match(/^([^，,：:]{2,18}?)(?:里|上|中)?(?:也|还|又|刚刚|现已|已经|已)?(?:加了|加入了|增加了|新增了|接入了|引入了|启用了|实现了)([^：:]{2,38})(?:[：:]\s*(.+))?$/)
@@ -241,17 +271,31 @@ function implementationAttempt(line: string): Attempt | undefined {
   if (build && subject.test(body) && !/(?:截图|打包后的|对话里|这条对话|本机真实|这次对话|示例会话|读了|测了|^用例|^于)/.test(build[1])) {
     return value(build[1], { implemented: /^已(?:经)?(?:采用|使用|用)/.test(verb) })
   }
-  const change = verb.match(/^(?:把|将)(.{1,32}?)(?:改成|改为|换成|替换为|转换为|拆成|拆为|做成|接入到?|放进|放到|移到|迁移到|切换为|存为|统一到)了?(.{2,55})$/)
+  const transform = body.replace(/^(?:我(?:们)?(?:已经?|会|正在)?|已(?:经)?)(?=将)/,'')
+  const change = (transform.startsWith('将') ? transform : verb).match(/^(?:把|将)(.{1,32}?)(?:改成|改为|换成|替换为|转换为|拆成|拆为|做成|接入到?|放进|放到|移到|迁移到|切换为|存为|统一到|放回|移出|放入|改回)了?(.{2,55})$/)
   if (change) {
-    const area = clean(change[1].replace(/(?:单独|分别|统一|直接|都)$/, ''))
+    const area = clean(change[1].replace(/从[「“"']?[^从]+$/, '').replace(/(?:单独|分别|统一|直接|都)$/, ''))
     if (/^(?:它|这|你|上次|自己|两个|已有|对应|刚才|我)/.test(area)) {
       if (/(?:放进|移到|放到)/.test(verb) && /[→>]/.test(change[2])) return value(change[2])
       return
     }
     if (/^(?:\d+\.)+\d+$/.test(change[2].trim())) return value(verb)
+    if (/(?:放回|移出|放入|改回)/.test(verb)) return value((area + verb.slice(verb.lastIndexOf(change[2])-2)).split(/[：:]/)[0])
     const split = /拆[成为]/.test(verb) ? change[2].split(/、|以及|和/).filter(Boolean) : []
     return split.length >= 2 && split.length <= 5 ? value('拆分' + area, { parts: split }) :
-      value(change[2], { area })
+      value(change[2], { area, implemented: /^(?:我(?:们)?)?已(?:经)?(?:把|将)/.test(body) })
+  }
+  const by = verb.match(/^(?:再|先|并)?从(.{2,36})(?:中)?(补齐|补全|识别|恢复|提取|还原|排除|过滤|重建)(.{2,20})$/)
+  if (by && !/^(?:我|你|上次|这里|现在)/.test(by[1]) && !/图例|已通过/.test(by[3]))
+    return value(by[2] + by[3], { future:/^(?:再|先)/.test(verb),tail:by[1] })
+  const action = verb.match(/^(?:先|再|并|同时)?((?:调整|收紧|放宽|重写|剔除|过滤|排除掉|合并|归并|拆分|高亮|标记|对齐|聚合|去掉|折叠|跳过|隐藏|隔离|归类|补齐|还原|补全|重建|并入|合入|分开|分离)(?:了)?[^，,]{2,32})$/)
+  if (action && (subject.test(body) || /^(?:已|并|同时|再)/.test(first))) {
+    return value(action[1], { implemented:/^(?:我(?:们)?)?已/.test(body) || /了/.test(action[1]) })
+  }
+  const revision = body.match(/^([^，,：:]{2,26}?)(?:已(?:经)?|现已|现在|现)?(?:改为|改成|切换为|换成|改用|迁移到|合并为|替换为|升级为)(?:了)?(.{2,42})$/)
+  if (revision && !/^(?:我|你|它|这|如果|是否|之前|早先|接下来|下一步|假设|待)/.test(body) &&
+      !/(?:还没|计划|准备|考虑|可以|建议|[不未会想将要应]|可能|需要)$/.test(revision[1])) {
+    return value(revision[2],{area:revision[1], implemented:/(?:已|现在|了)/.test(body)})
   }
   const direction = verb.match(/^按.{1,12}?(?:改成|改为|换成|实现)(.{2,51})$/)
   if (direction && subject.test(body)) return value(direction[1])

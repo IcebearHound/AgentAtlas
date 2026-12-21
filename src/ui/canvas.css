@@ -1,4 +1,4 @@
-.map-wrap{background:var(--canvas);user-select:none}
+.map-wrap{background:var(--canvas)}
 .viewport{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:none;
   background-image:radial-gradient(circle,var(--dots) 1px,transparent 1.18px);
   background-size:var(--dot) var(--dot);background-position:var(--dx) var(--dy)}
@@ -59,7 +59,7 @@
 .contours{position:absolute;right:-9px;top:-1px;height:100%;width:132px;opacity:.3;stroke:#afa7ff;stroke-width:.8;pointer-events:none}
 .root-node .pin{border-color:var(--primary)}
 .map-meta,.map-actions,.canvas-toolbar,.minimap{position:absolute;z-index:5;align-items:center;display:flex}
-.map-meta{left:24px;top:21px;font-size:12px;line-height:1;color:var(--muted);gap:12px;pointer-events:none}
+.map-meta{left:24px;top:21px;font-size:12px;line-height:1;color:var(--muted);gap:12px}
 .map-meta>div{display:flex;align-items:center;gap:5px}
 .map-meta b{font-family:var(--mono);font-size:13px}
 .map-meta svg{margin-right:2px}
@@ -100,7 +100,7 @@
 .minimap:hover>.lucide{opacity:1}
 .minimap.move-up{bottom:auto;top:69px}
 .canvas-toolbar.move-up{top:55px;bottom:auto}
-.replay{display:flex;align-items:center;gap:22px;min-height:88px;border-top:1px solid var(--line);padding:14px 25px;background:var(--paper);user-select:none}
+.replay{display:flex;align-items:center;gap:22px;min-height:88px;border-top:1px solid var(--line);padding:14px 25px;background:var(--paper)}
 .replay-controls{display:flex;align-items:center;gap:6px}
 .replay-controls .icon{width:27px;height:30px;color:var(--copy)}
 .replay-controls .icon svg{width:14px;height:14px}
