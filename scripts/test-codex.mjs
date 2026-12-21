@@ -140,7 +140,11 @@ try {
       const {method,params,id} = data
       if(method==='ui/initialize'){
         send({id,result:{protocolVersion:params.protocolVersion,hostInfo:{name:'panel-test',version:'1'},
-          hostCapabilities:{serverTools:{}},hostContext:{displayMode:'fullscreen',theme:'light',toolInfo:{tool}}}})
+          hostCapabilities:{serverTools:{},message:{text:{}},experimental:{'openai/message':{}}},
+          hostContext:{displayMode:'fullscreen',theme:'light',toolInfo:{tool}}}})
+      }else if(method==='ui/message'){
+        ;(window.drafts ||= []).push(params)
+        send({id,result:{}})
       }else if(method==='ui/notifications/initialized'){
         send({method:'ui/notifications/tool-input',params:{arguments:{}}})
         send({method:'ui/notifications/tool-result',params:activation})
@@ -170,10 +174,29 @@ try {
     await expect(p.getByTestId('switch')).toHaveText('本轮缓存诊断',{timeout:15000})
     await expect(p.locator('.thread-match')).toHaveText('本对话')
     await expect(p.getByText('本对话还没有可展示的事件')).toBeVisible()
-    await appendFile(current, encode(events.slice(1)))
+    await appendFile(current, encode(events.slice(1,5)))
+    await expect(p.locator('.route-wait')).toContainText('修复缓存可见性',{timeout:8000})
+    await expect(p.locator('.branch-option')).toHaveCount(0)
+    await appendFile(current, encode(events.slice(5)))
     await expect(action('路线树')).toHaveAttribute('aria-current','page')
+    await expect(p.locator('.branch-option strong')).toHaveText(['ttl：30 → 60','快照隔离缓存'],{timeout:10000})
+    const menu = label => p.getByRole('menuitem',{name:label,exact:true})
+    const option = p.locator('.branch-option').last()
+    for (const label of ['添加到对话','添加到新侧边聊天','添加到新对话']) {
+      await option.click({button:'right'})
+      await menu(label).click()
+    }
+    await expect.poll(()=>page.evaluate(()=>window.drafts?.length)).toBe(3)
+    const drafts = await page.evaluate(()=>window.drafts)
+    assert.deepEqual(drafts.map(d=>d._meta['openai/message']), [
+      {target:'active',send:false}, {target:'active',send:false}, {target:'new',send:false},
+    ])
+    assert.match(drafts[1].content[0].text,/^\/side 快照隔离缓存/)
+    assert.ok(drafts.every(d=>d.role==='user' && !JSON.stringify(d).includes('npm test')))
+    await action('单任务').click()
     await expect(p.locator('.method-node strong')).toHaveText(['ttl：30 → 60','快照隔离缓存'],{timeout:10000})
     await expect(p.locator('.solution-open')).toContainText('尚无最终采用')
+    await action('查看全程路线树').click()
     await action('对话概览').click()
     await expect(p.locator('.route-goal')).toHaveCount(1,{timeout:10000})
     await expect(p.locator('.option-head h4')).toHaveText(['先检查缓存的过期规则','改用快照隔离缓存'])
@@ -184,6 +207,12 @@ try {
     await action('收起全部').click()
     await expect(p.locator('.fork-title')).toHaveText(['先检查缓存的过期规则','改用快照隔离缓存'])
     await action('执行树').click()
+    await expect(p.locator('.exec-root')).toContainText('修复缓存可见性')
+    await expect(p.locator('.execution-field .viewport')).toBeVisible()
+    await expect(p.locator('.exec-result').last()).toContainText('同项复验通过')
+    await action('操作明细').click()
+    await expect(p.locator('.map-wrap .viewport')).toBeVisible()
+    await action('切换到大纲').click()
     await expect(p.locator('.outline-row')).toHaveCount(4,{timeout:10000})
     console.log('PASS: waits for the host thread even with a newer sibling; no unrelated fallback or model-visible evidence.')
   } catch(e){
@@ -203,8 +232,17 @@ try {
   await shot('dark')
   await theme('light')
   await action('知识边界').click()
+  await expect(p.locator('.knowledge-goals')).toContainText('修复缓存可见性')
+  await expect(p.locator('.knowledge-scope')).toContainText('仅此对话')
+  await action('技术细节').click()
   await expect(action('我的掌握')).toBeVisible()
   await shot('knowledge')
+  await action('返回上一步').click()
+  await expect(p.locator('.knowledge-goals')).toBeVisible()
+  await action('对话树').click()
+  await expect(p.locator('.chat-question').last()).toContainText('修复缓存可见性')
+  await expect(p.locator('.chat-responses').last()).toContainText('快照隔离缓存')
+  await shot('messages')
   await action('探索日志').click()
   await action('失败复盘').click()
   await expect(p.getByRole('dialog')).toContainText('同命令重试')
@@ -294,7 +332,8 @@ try {
   await action('路线树').click()
   await expect(action('查看全程路线树')).toHaveAttribute('aria-pressed','true')
   await expect(p.locator('.branch-option strong')).toContainText(['ttl：30 → 60','快照隔离缓存','降低搜索宽度','批量读取向量 ID'])
-  await expect(p.locator('.route-omitted')).toContainText('2 个任务')
+  await expect(p.locator('.branch-option strong')).toContainText(['快照一致性检查','队列压力测试','固定并发数','对比队列等待时间和实际查询耗时'])
+  await expect(p.locator('.route-omitted')).toHaveCount(0)
   await shot('full-tree')
   await action('单任务').click()
   // The inspected first problem remains selected over an evidence round-trip.

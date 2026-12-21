@@ -19,6 +19,7 @@ interface Props extends RouteProps {
   position: RoutePosition
   move: (next: RoutePosition) => void
   reviewError?: string
+  reviewAvailable?: boolean
   method?: string
   selectMethod: (id?: string) => void
 }
@@ -220,7 +221,7 @@ function ActiveTree({ tree, method, selectMethod, inspect, term }: {
   </>
 }
 
-export function Solutions({ tree, routeMap, position, move, reviewError, method, selectMethod, book, inspect, select, complete, reset, following, toggle, queryOpen, closeSearch }: Props) {
+export function Solutions({ tree, routeMap, position, move, reviewError, reviewAvailable, method, selectMethod, book, inspect, select, complete, reset, following, toggle, queryOpen, closeSearch }: Props) {
   const { map, error, pending, skipped, progress, retry, scope } = book
   const [query, search] = useState('')
   const term = queryOpen ? query.trim().toLowerCase() : ''
@@ -263,7 +264,7 @@ export function Solutions({ tree, routeMap, position, move, reviewError, method,
     {pending && <div className="route-progress"><progress max={100} value={progress} />正在还原早期技术路线 · {progress}%</div>}
     {!!skipped && <div className="route-warning"><CircleAlert size={15}/>{skipped} 条无效或超长记录未纳入。</div>}
     {routeMap && reviewError && <div className="route-warning"><CircleAlert size={15}/>{reviewError}</div>}
-    {routeMap ? (!pending && <RouteTree map={routeMap} position={position} move={move} term={term} inspect={inspect}
+    {routeMap ? (!pending && <RouteTree map={routeMap} position={position} move={move} term={term} inspect={inspect} reviewAvailable={reviewAvailable}
       single={(id, methodId) => switchMode(false, id, methodId)} />) :
       tree?.routes.length ? <ActiveTree key={tree.task.id} tree={tree} method={method} selectMethod={selectMethod} inspect={inspect} term={term}/> :
       !pending && <Blank icon={GitFork} title={tree ? '还没有可识别的技术路线' : '暂无任务记录'}

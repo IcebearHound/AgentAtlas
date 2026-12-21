@@ -10,6 +10,41 @@ import { cmd, decode, item, message, row, trace } from './fixtures.ts'
 const user = (i: number, text: string) => message(i, text, 'user')
 const map = (...rows: unknown[]) => buildDirections(indexDirections(decode(...rows)), '导入对话')
 const parse = (...rows: unknown[]) => buildSolutions(map(user(0,'减少消息推送延迟'), ...rows).current!)
+
+test('inline comparisons create siblings with their own attributed findings, never an invented rejection',()=>{
+  const t=parse(message(1,'我比较了全量重算和增量缓存。'),
+    message(2,'全量重算对大数据太慢，增量缓存将延迟从 240 ms 降到 94 ms。'),message(3,'最后保留增量缓存。'))
+  assert.deepEqual(t.routes.map(r=>[r.title,r.state,r.parent]),[['全量重算','tried',undefined],['增量缓存','adopted',undefined]])
+  assert.match(t.routes[0].finding!.text,/太慢/)
+  assert.doesNotMatch(t.routes[0].finding!.text,/94 ms/)
+  assert.match(t.adopted[0].finding!.text,/94 ms/)
+  const en=parse(message(1,'We compared batched queries and streaming.'),
+    message(2,'Batched queries timed out. Streaming was measured at 84 ms.'),message(3,'We chose streaming.'))
+  assert.match(en.routes[0].finding!.text,/timed out/)
+  assert.equal(en.adopted[0].title,'streaming')
+  assert.match(en.adopted[0].finding!.text,/84 ms/)
+  const planned=parse(message(1,'我会比较 Redis 和本地缓存。'),cmd(2,'npm test'))
+  assert.deepEqual(planned.routes.map(r=>r.state),['planned','planned'])
+  assert.equal(parse(message(1,'我比较了前后版本的性能和耗时。')).routes.length,0)
+})
+
+test('natural-language switches, refinements and progress without a comparison table still have technical parents',()=>{
+  const t=parse(message(1,'我先用全量加载，因为实现简单。'),message(2,'全量加载内存占用高，换成流式解析。'),
+    message(3,'在这个版本上，我加入了分块读取。'),message(4,'最终选用流式解析，保留分块读取。'))
+  assert.equal(t.routes.length,3)
+  assert.equal(t.routes[0].state,'replaced')
+  assert.match(t.routes[1].why!.text,/内存占用高/)
+  assert.equal(t.routes[1].state,'adopted')
+  assert.equal(t.routes[2].parent,t.routes[1].id)
+  const en=parse(message(1,"I'm using batched fetches to reduce network calls."),message(2,'Batches timed out, so I switched to streaming.'),message(3,'I chose streaming.'))
+  assert.deepEqual(en.routes.map(r=>r.title),['batched fetches','streaming'])
+  assert.match(en.routes[0].why!.text,/reduce network calls/)
+  assert.match(en.adopted[0].why!.text,/timed out/)
+  const feature=parse(message(1,'列表页也加了增量加载：只读取可见记录。'))
+  assert.equal(feature.routes[0].area,'列表页')
+  assert.equal(feature.routes[0].title,'增量加载')
+  assert.equal(feature.routes[0].state,'confirmed')
+})
 const edit = (i: number, start: number, end: number) => item(i, 'FileChange', {changes:{'src/client.ts':{
   type:'update',unified_diff:'@@ -1 +1 @@\n-const interval = ' + start + '\n+const interval = ' + end }},status:'completed'})
 

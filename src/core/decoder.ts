@@ -3,6 +3,7 @@ import { clean, diagnostic, headline, userText } from './sanitize.ts'
 import { brief, type Entry, type Origin, type Result } from './types.ts'
 
 type Lane = 'item' | 'legacy' | 'response'
+const countImages = (parts: unknown) => array(parts).filter(c => ['inputimage','image','localimage'].includes(compact(obj(c).type))).length
 type Stored = { entry: Entry; lane: Lane; completedAt: number }
 const date = (v: unknown) => {
   const t = typeof v === 'number' ? (v < 1e11 ? v * 1000 : v) : Date.parse(str(v))
@@ -17,19 +18,20 @@ function status(v: unknown, fallback: Result): Result {
     default: return fallback
   }
 }
-function message(role: string, text: string, phase: unknown): Fragment | undefined {
+function message(role: string, text: string, phase: unknown, media = 0): Fragment | undefined {
   if (role !== 'user' && role !== 'assistant') return
-  const body = role === 'user' ? userText(text) : clean(text, 5000)
+  const images = role === 'user' ? Math.max(media, text.match(/<image\s+name=/gi)?.length || 0) : 0
+  const body = role === 'user' ? userText(text) || (images ? '附图' : '') : clean(text, 5000)
   if (!body || role === 'assistant' && /^::browser-complete\{[^\n]*\}$/.test(body)) return
   const kind = role === 'user' ? 'task' : compact(phase) === 'finalanswer' ? 'summary' : 'note'
-  return { kind, title: headline(body) || '消息', text: body, result: 'observed',
+  return { kind, title: headline(body) || '消息', text: body, result: 'observed', images: images || undefined,
     choice: role === 'user' && text.trim().startsWith('<send_user_message_question_reply>') || undefined }
 }
 function decodeItem(item: Obj): Fragment | undefined {
   const kind = compact(item.type)
   const text = () => str(item.text) || content(item.content)
   switch (kind) {
-    case 'usermessage': return message('user', text(), item.phase)
+    case 'usermessage': return message('user', text(), item.phase, countImages(item.content))
     case 'agentmessage': return message('assistant', text(), item.phase)
     case 'commandexecution': return command(item.command, number(item.exitCode ?? item.exit_code), item.aggregatedOutput ?? item.aggregated_output, item.cwd)
     case 'filechange': return { ...change(item.changes), output: clean(item.stderr || item.stdout) }
@@ -128,7 +130,7 @@ export class Decoder {
       }
       if (key === 'responseitem') return this.response(p)
       if (key === 'usermessage' || key === 'agentmessage') {
-        const fragment = message(key === 'agentmessage' ? 'assistant' : 'user', str(p.message), p.phase)
+        const fragment = message(key === 'agentmessage' ? 'assistant' : 'user', str(p.message), p.phase, array(p.images).length + array(p.local_images).length)
         if (fragment) this.put(fragment, 'legacy')
         return
       }
@@ -190,7 +192,7 @@ export class Decoder {
       if (role !== 'user' && role !== 'assistant') return
       const visible = array(p.content).filter(c => ['inputtext', 'outputtext', 'text'].includes(compact(obj(c).type)))
         .map(c => str(obj(c).text)).filter(t => role !== 'user' || userText(t)).join('\n')
-      const part = message(role, visible, p.phase)
+      const part = message(role, visible, p.phase, countImages(p.content))
       if (part) this.put(part, 'response')
       return
     }
@@ -231,12 +233,14 @@ export class Decoder {
     const matches = this.recent.get(sig) ?? []
     const paired = pair ? this.paired.get(pair) : undefined
     const old = paired ?? matches.findLast(m => m.lane !== lane && !e.turnSnapshot && !m.entry.turnSnapshot &&
+      (e.kind !== 'task' || m.entry.text === e.text) &&
       (!m.entry.cwd || !e.cwd || e.cwd === m.entry.cwd) &&
       (!m.entry.turn || !e.turn || m.entry.turn === e.turn) && (
       (m.entry.result === 'pending' && m.lane === 'response') ||
       (e.time && m.entry.time ? Math.abs(e.time - m.entry.time) < 30000 : this.events.indexOf(m) > this.events.length - 10)
     ))
     if (old) {
+      if (old.entry.images || e.images) old.entry.images = e.images = Math.max(old.entry.images || 0, e.images || 0)
       if (old.lane === 'item' && lane !== 'item') {
         old.entry.tokens = (old.entry.tokens || 0) + (e.tokens || 0) || undefined
         return

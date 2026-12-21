@@ -177,10 +177,12 @@ test('redacted account names do not collapse two different projects with a commo
   t.after(()=>rm(root,{recursive:true,force:true}))
   await mkdir(join(root,'sessions'))
   for(const name of ['first','second']) await writeFile(join(root,'sessions','rollout-'+name+'.jsonl'),encode(trace(name,'/home/'+name+'/app')))
-  const cat=await new Observer(root,'/home/first/app').request({method:'catalog'}) as Catalog
+  const observer=new Observer(root,'/home/first/app')
+  const cat=await observer.request({method:'catalog'}) as Catalog
   const [one,two]=cat.sessions
   assert.equal(one.cwd,two.cwd)
   assert.notEqual(one.scope,two.scope)
+  await assert.rejects(observer.request({method:'project',ids:[one.id,two.id]}),/同一个工作目录/)
   assert.equal(cat.preferred,cat.sessions.find(s=>s.thread==='first')?.id)
 })
 test('oversized snapshots and private-only records never create visible nodes in a segment',async()=>{

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { demo } from '../core/demo.ts'
 import { clean } from '../core/sanitize.ts'
 import { WindowReader, type Position } from '../core/segments.ts'
-import { readDirectionPage, type DirectionPage } from '../core/directionFacts.ts'
+import { readDirectionPage, type DirectionPage, type Statement } from '../core/directionFacts.ts'
 import { EMPTY_CATALOG, brief, projectHandle, versionOf, type Catalog, type Segment, type Session } from '../core/types.ts'
 import { currentThread, extension, panel, pick, recall, remember, request, standalone } from './bridge.ts'
 
@@ -12,7 +12,7 @@ export function useSource(recover: boolean) {
   const [segment, setSegment] = useState<Segment>(demo)
   const [position, setPosition] = useState<Position>()
   const [imports, setImports] = useState<Session[]>([])
-  const [watch, setWatch] = useState(() => recall('watch', true))
+  const [watch, setWatch] = useState(true)
   const [loading, setLoading] = useState(!standalone && !recover)
   const [waiting, setWaiting] = useState(panel && !recover)
   const [error, setError] = useState('')
@@ -37,6 +37,9 @@ export function useSource(recover: boolean) {
   }, [])
   const activate = useCallback((data: Segment, history?: Position, selected = true) => {
     setWaiting(false)
+    if (selected && current.current.session.id !== data.session.id) {
+      setWatch(recall('watch:' + data.session.id, true))
+    }
     setSegment(data)
     current.current = data
     setPosition(history)
@@ -115,14 +118,14 @@ export function useSource(recover: boolean) {
     })
   }, [open, refresh, recover, matchThread])
   useEffect(() => {
-    if (!waiting || loading || error || !['pending', 'matched'].includes(catalog.threadState || '')) return
+    if (!waiting || loading || !['pending', 'matched'].includes(catalog.threadState || '')) return
     let active = false
     const retry = async () => {
       if (active || document.hidden || document.querySelector('dialog[open], .project-overview')) return
       active = true
       try { await matchThread('poll') } finally { active = false }
     }
-    const timer = window.setInterval(retry, 5000)
+    const timer = window.setInterval(retry, error ? 5000 : 1500)
     document.addEventListener('visibilitychange', retry)
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', retry) }
   }, [waiting, loading, error, catalog, matchThread])
@@ -130,7 +133,9 @@ export function useSource(recover: boolean) {
     if (file) {
       if (!/\.(jsonl|ndjson|json)$/i.test(file.name)) { setError('只支持 .jsonl、.ndjson 或 .json 文件。'); return false }
       const filename = clean(file.name, 256)
-      const id = 'import:' + filename + ':' + file.lastModified + ':' + file.size
+      // File names, sizes and mtimes can be identical in two different folders.
+      // A browser import has no trusted path; do not resurrect another file's notes.
+      const id = 'import:' + crypto.getRandomValues(new Uint32Array(4)).join('-')
       files.current.set(id, file)
       const session: Session = { id, source: 'import', document: /\.json$/i.test(file.name), title: brief(filename, 100), size: file.size, project: '手动导入', cwd: '手动导入', updated: file.lastModified }
       const ok = await open(session)
@@ -144,6 +149,21 @@ export function useSource(recover: boolean) {
     return false
   }
   const browsing = position != null
+  const readPrompt = useCallback(async (prompt: Statement) => {
+    const {session,entries} = current.current
+    const id = session.id
+    let found = entries.find(e => e.id === prompt.id)
+    if (!found) {
+      const from = Number(prompt.id.slice(id.length + 1))
+      if (!prompt.id.startsWith(id + ':') || !Number.isSafeInteger(from) || from < 0 || from >= current.current.start) throw Error()
+      const file = files.current.get(id)
+      const part = file ? await new WindowReader(id).get(session,async (at,n) =>
+        new Uint8Array(await file.slice(at,at+n).arrayBuffer()),{from}) : await request<Segment>({method:'segment',id,start:from})
+      found = part.entries.find(e => e.id === prompt.id)
+    }
+    if (current.current.session.id !== id || found?.kind !== 'task' || !found.text?.startsWith(prompt.text)) throw Error()
+    return found.choice ? found.text.replace(/^用户选择：/,'') : found.text
+  }, [])
   const earlierDirections = useCallback((s: Session, from: number, until: number) => {
     const file = files.current.get(s.id)
     if (file) return readDirectionPage(s, async (at, n) => new Uint8Array(await file.slice(at, at + n).arrayBuffer()), from, until)
@@ -151,6 +171,7 @@ export function useSource(recover: boolean) {
   }, [])
   const live = ['codex','trace'].includes(segment.session.source) && !segment.session.archived && !browsing
   const busy = useRef(false)
+  const pollError = useRef('')
   const tick = useCallback(async (accept: () => boolean) => {
     if (busy.current) return
     const seq = generation.current
@@ -159,13 +180,23 @@ export function useSource(recover: boolean) {
     busy.current = true
     try {
       const result = await request<Segment | null>({ method: 'segment', id: session.id, version: versionOf(session) })
-      if (seq === generation.current && accept() && result) activate(result, undefined, false)
+      if (seq === generation.current && accept()) {
+        if (result) activate(result, undefined, false)
+        else if (pollError.current) {
+          const message = pollError.current
+          setError(old => old === message ? '' : old)
+        }
+        pollError.current = ''
+      }
     } catch (e) {
-      if (seq === generation.current && accept()) { setError(errorMessage(e)); setWatch(false) }
+      if (seq === generation.current && accept()) {
+        pollError.current = errorMessage(e) + ' · 正在重试'
+        setError(pollError.current)
+      }
     } finally { busy.current = false }
   }, [activate])
-  const follow = useCallback((value: boolean) => { setWatch(value); remember('watch', value) }, [])
-  return { segment, catalog, live, watch, follow, tick, loading, pickFirst, error, setError, archives, scanning, refresh, open, imports, importFile, waiting, matchThread, earlierDirections,
+  const follow = useCallback((value: boolean) => { setWatch(value); remember('watch:' + current.current.session.id, value) }, [])
+  return { segment, catalog, live, watch, follow, tick, loading, pickFirst, error, setError, archives, scanning, refresh, open, imports, importFile, waiting, matchThread, earlierDirections, readPrompt,
     browsing, fromStart: typeof position === 'object',
     older: segment.start > 0 ? () => open(segment.session, segment.start) : undefined,
     newer: segment.end < segment.session.size ? () => open(segment.session, { from: segment.end }) : undefined,

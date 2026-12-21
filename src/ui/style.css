@@ -7,3 +7,48 @@
 @import "./directions.css";
 @import "./solutions.css";
 @import "./routeTree.css";
+@import "./knowledge.css";
+@import "./knowledgeGoals.css";
+@import "./conversation.css";
+@import "./execution.css";
+@import "./selection.css";
+@media(max-width:1160px){
+  .viewbar .view-tabs{gap:15px}
+  .viewbar .view-tools .action span,.viewbar .quick-search span,.viewbar .quick-search kbd{display:none}
+  .viewbar .quick-search{min-width:0}
+}
+@media(max-width:780px){
+  .viewbar .view-tabs{gap:10px}
+  .viewbar .view-tabs button{gap:4px}
+}
+@media(max-width:625px){
+  .viewbar .view-tabs button svg{display:none}
+  .viewbar .view-tabs{gap:8px}
+}
+@media(max-width:485px){
+  .viewbar{gap:5px;padding-inline:9px}
+  .viewbar .view-tabs{gap:8px}
+  .viewbar .view-tabs button{padding-inline:1px;font-size:12px}
+  .viewbar .view-tools{gap:0}
+  .viewbar .view-tools .action,.viewbar .view-tools .icon,.viewbar .quick-search{width:26px;min-width:0;padding:0;justify-content:center}
+}
+@media(max-width:395px){
+  .viewbar{padding-inline:7px}
+  .viewbar .view-tabs{gap:6px}
+  .viewbar .view-tabs button{padding:0}
+  .viewbar .view-tools:has([aria-label=筛选]) .quick-search{display:none}
+}
+@media(min-width:356px) and (max-width:625px){
+  .viewbar:not(:has([aria-label="筛选"])) .view-tabs{flex:1;justify-content:space-between;gap:0;max-width:424px}
+  .viewbar:not(:has([aria-label="筛选"])) .view-tabs button{font-size:clamp(12px,3.4vw,13.5px)}
+  .viewbar{gap:10px}
+}
+@media(min-width:356px) and (max-width:412px){
+  .viewbar .view-tools:has([aria-label=筛选]) .quick-search{display:none}
+  .viewbar:has([aria-label=筛选]){gap:4px}
+}
+@media(max-width:355px){
+  .viewbar .view-tabs{gap:5px}
+  .viewbar .view-tabs button{font-size:11.5px}
+  .viewbar .view-tools .action,.viewbar .quick-search{width:24px}
+}

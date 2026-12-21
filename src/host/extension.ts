@@ -8,7 +8,7 @@ import type { Request } from '../core/types.ts'
 
 const panels = new Map<string, vscode.WebviewPanel>()
 let writes: Promise<unknown> = Promise.resolve()
-const prefKey = (key: string) => /^(settings|marks|sampleMarks|watch|last|terms|checks|(?:edits|notes):.{1,600})$/.test(key)
+const prefKey = (key: string) => /^(settings|marks|sampleMarks|watch|last|terms|checks|(?:edits|notes|watch):.{1,600})$/.test(key)
 
 export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(vscode.commands.registerCommand('agentatlas.open', () => reveal(context)))

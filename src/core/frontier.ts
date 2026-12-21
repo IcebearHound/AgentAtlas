@@ -1,4 +1,4 @@
-import type { CheckLinks, Concept, Entry, Marks, Mark } from './types.ts'
+import type { CheckLinks, Concept, Entry, Marks, Mark, Session } from './types.ts'
 
 /** A gap means "missing from this observation window", never "not tested anywhere". */
 export type Gap = 'failed' | 'changed' | 'waiting' | 'attempt' | 'planned' | 'used' | 'mentioned'
@@ -49,37 +49,28 @@ export function milestones(c: Concept) {
   return result.length > 4 ? [result[0], ...result.slice(-3)] : result
 }
 
-// Standard concepts can travel between projects. Local identifiers and personal
-// notes stay attached to a single project or imported trace.
-const local = (id: string) => id.startsWith('file:') || id.startsWith('symbol:') || id.startsWith('term:')
-const prefix = (scope: string) => 'project/' + scope.length + '/' + scope + '/'
-export function marksFor(saved: Marks, scope: string) {
+// A rating is an observation in one conversation, even for a common concept.
+// Older global and project-only records have no thread provenance. Preserve
+// them in storage, but never assign them implicitly to a conversation.
+const field = (s: string) => s.length + '/' + s + '/'
+const prefix = (scope: string) => 'conversation/' + field(scope)
+const observation = (s: Session) => prefix(s.scope || s.id) + field(s.id)
+export function marksFor(saved: Marks, session: Session) {
   const visible: Marks = {}
-  const key = prefix(scope)
+  const key = observation(session)
   for (const [id, value] of Object.entries(saved)) {
-    if (!id.startsWith('project/') && !local(id)) visible[id] = { state: value.state, checked: value.checked }
-  }
-  for (const [id, value] of Object.entries(saved)) {
-    if (!id.startsWith(key)) continue
-    const term = id.slice(key.length)
-    if (local(term)) visible[term] = value
-    else if (visible[term]) visible[term] = { ...visible[term], note: value.note }
+    if (id.startsWith(key)) visible[id.slice(key.length)] = value
   }
   return visible
 }
-export function withMark(saved: Marks, scope: string, id: string, value: Mark) {
-  const next = { ...saved }, key = prefix(scope) + id
-  if (local(id)) next[key] = value
-  else {
-    next[id] = { state: value.state, checked: value.checked }
-    if (value.note) next[key] = { state: 'unconfirmed', note: value.note }
-    else delete next[key]
-  }
-  return next
+export function withMark(saved: Marks, session: Session, id: string, value: Mark) {
+  return { ...saved, [observation(session) + id]: value }
 }
 export function forgetTerm(saved: Marks, scope: string, id: string) {
   const next = { ...saved }
-  delete next[prefix(scope) + id]
+  const project = prefix(scope)
+  for (const key of Object.keys(next)) if (key.startsWith(project) && key.endsWith('/' + id)) delete next[key]
+  delete next['project/' + field(scope) + id]
   return next
 }
 

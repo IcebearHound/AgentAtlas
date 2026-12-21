@@ -48,6 +48,28 @@ function commandText(raw: unknown) {
 }
 const isCheck = /^(?:(?:npx|uv run|pnpm (?:exec|dlx)|bunx|yarn) +)?(?:pytest|vitest|jest|mocha|tsc|playwright test|eslint|ruff check|mypy|cargo (?:check|test|clippy)|go (?:test|vet)|dotnet test|phpunit|mvn (?:verify|test)|gradle\w* test|ctest|make (?:test|check)|git diff --check|(?:python3?|py) -m (?:unittest|pytest)|(?:node|tsx) (?:--[\w=-]+ +)*--test|(?:npm|pnpm|bun|yarn|deno) (?:run +)?(?:test|check|typecheck|type-check|lint|verify|build|e2e)(?::[\w:.-]+)?)(?=\s|$)/i
 const isRead = /^(?:rg|grep|find|ls|dir|pwd|type|cat|head|tail|sed -n|wc|tree|Get-(?:Content|ChildItem|Item|Location|Command)|Select-String|git (?:status|show|diff|log|blame|branch|ls-files)|read_file|fd)\b/i
+// A common console pattern saves a test's exit code, displays the end of
+// its report, then explicitly returns that saved code. Recognize only this
+// shape. Even a successful log reader by itself says nothing about the test.
+function forwardedCheck(script: string) {
+  const parts = script.split(/[;\n]/).map(s => s.trim()).filter(Boolean)
+  if (parts.length !== 4) return
+  const [run,save,read,exit] = parts
+  const match = run.match(/^(.{2,1800}?)\s+\*?>\s*('[^']{1,260}'|"[^"]{1,260}"|[\w./\\:-]{1,260})(?:\s+2>&1)?$/)
+  if (!match || !isCheck.test(match[1]) || /[|&{}`$()<>\\\r\n"']|(?:^|\s)#/.test(match[1])) return
+  const path = match[2]
+  if (/[$`|&<>(){}*?]/.test(path)) return
+  const ps = save.match(/^(\$[a-z_]\w*)\s*=\s*\$LASTEXITCODE$/i)
+  if (ps) {
+    if (exit.match(/^exit\s+(\$\w+)$/i)?.[1].toLowerCase() !== ps[1].toLowerCase()) return
+    const file = read.match(/^(?:Get-Content|gc|cat)\s+(?:-LiteralPath\s+)?(.+?)(?:\s+-Encoding\s+(?:utf8|ascii|unicode))?(?:\s+-Tail\s+\d+|\s*\|\s*select(?:-object)?\s+-Last\s+\d+)?$/i)?.[1]
+    if (file === path) return match[1].trim()
+  }
+  const sh = save.match(/^([a-zA-Z_]\w*)=\$\?$/)
+  if (sh && exit.match(/^exit\s+(?:"\$(\w+)"|\$(\w+))$/)?.slice(1).includes(sh[1]) &&
+      read.match(/^(?:cat|tail(?: -n \d+)?)\s+(.*)$/)?.[1] === path) return match[1].trim()
+}
+
 export function command(raw: unknown, exit?: number, output?: unknown, cwd?: unknown): Fragment {
   const cmd = commandText(raw)
   const primary = cmd.replace(/^(?:(?:cd|set-location|pushd)\s+[^;|\n&]+(?:;|&&)\s*|\$env:\w+\s*=\s*(?:'[^'\n]*'|"[^"\n]*"|[\w./-]+)\s*;\s*|(?:[\w_]+=\S+\s+)|&\s*)+/i, '')
@@ -58,7 +80,12 @@ export function command(raw: unknown, exit?: number, output?: unknown, cwd?: unk
   let kind: Action = 'run'
   let title = line || '执行命令'
   let checkTarget: string | undefined
-  if (separate && !lines.every(l => isRead.test(l))) {
+  const forwarded = separate && !cmd.endsWith('\n…') ? forwardedCheck(primary) : undefined
+  if (forwarded) {
+    kind = 'check'
+    checkTarget = forwarded
+    title = '检查并读取报告 · ' + brief(forwarded,63)
+  } else if (separate && !lines.every(l => isRead.test(l))) {
     const checks = lines.filter(l => isCheck.test(l))
     const last = lines.at(-1)!
     // A sequence's exit code cannot certify all earlier commands. Only accept an
@@ -96,6 +123,7 @@ export function command(raw: unknown, exit?: number, output?: unknown, cwd?: unk
   const noHits = !separate && exit === 1 && /^(?:rg|grep)\b/i.test(line) && !str(output).trim()
   const visible = diagnostic(output)
   return { kind, title: brief(title, 88), command: cmd, cwd: clean(cwd, 512) || undefined, checkTarget, files, exit, output: noHits ? '无匹配结果' : visible.output,
+    checkInvocation: forwarded ? cmd.slice(0,cmd.length-primary.length) + forwarded : undefined,
     result: noHits ? 'observed' : exit == null ? undefined : exit === 0 ? 'ok' : 'error',
     truncated: cmd.endsWith('\n…') || visible.truncated }
 }

@@ -27,6 +27,29 @@ export function concise(s: string, length = 64) {
 }
 
 export const followUp = /^(?:请?(?:只)?(?:复盘|回顾|总结)(?:刚才|这个|本次|当前|之前).{0,24}(?:技术路线|方案取舍|尝试过的方案)|(?:继续(?:吧|做|推进|优化|进行|执行)?|好(?:的|啊)?|是的|按(?:你|原|此).{0,12}(?:来|做|办|继续|执行)|就按这个|没问题|可以|确认|同意|行|对|ok(?:ay)?|go ahead|sounds good|keep going|continue|yes)[。\s！!.]*$)/i
+// A nudge still belongs in the conversation transcript, not in the list
+// of objectives. Shortness by itself is not evidence ("发布" can be a task).
+export function nudge(text: string) {
+  const s = text.trim().replace(/[\s，、。！？!?….,]+$/, '').replace(/^(?:请你?|麻烦你?|好的?[，,\s]+|那就|please\s+)/i, '')
+  return followUp.test(s) || /^(?:附图|[+＋]1|👍|[嗯好]+|接着|接着来|下一步|往下|完成它|开始吧|没错|可以了|照做|再(?:来|跑|试|尝试|做|执行|运行|测|试试)(?:一[遍次下版]|一次试试)?|重(?:试|跑)(?:一[遍次下])?|(?:请)?(?:继续|接着|接下来|往下)(?:按(?:原|之前的|这个)?(?:计划|方案))?(?:做|执行|迭代|优化|推进|完善|修复|开发|完成|改进|处理|分析|尝试|跑|进行|工作|下一步|下去|剩下的|之前的任务|别停|不要停|吧|啊|呀|一下|一会|[，, \s]){0,6}|(?:keep (?:going|working|it up)|go on|carry on|proceed|continue|retry|try again|do it|one more (?:time|try)|run (?:it )?again)(?: please)?)$/i.test(s)
+}
+const newDeliverable = /(?:新(?:任务|目标|主题)|第[一二三四五六七八九十0-9]+个?(?:目标|需求|任务|主题|问题)|换个(?:话题|项目)|另(?:起|一个|开)|接下来(?:开发|做一个|实现)|新建|新增(?:一|另)|增加一|发布|部署|上传|改做|整合到|集成到|独立的|new (?:task|project|feature)|switch (?:tasks|topics)|ship it|deploy)/i
+export function minorRevision(text: string, previous: string) {
+  const s = text.replace(/[\s。！!.?？]+$/, '').replace(/^(?:麻烦|请|帮我|那就|please\s+)/i, '')
+  if (!s || s.length > 96 || newDeliverable.test(s)) return false
+  if (s === previous) return true
+  if (/^(?:要让(?:人|用户|我)|最好能|我希望能|可以再|别忘了|只要能|这里要|还得|注意要|记得把|刚才的|能否再|刚才那个|同样的|最好再|it should also|also make sure|make sure (?:it|this)|one more thing[:,])/i.test(s)) return true
+  if (/^(?:再|稍微|稍|先|继续|重新|再稍微)?(?:完善|改进|调整|优化|微调|细化|精简|简化|润色|美化|改|修|试|验证|检查|测|跑|改改|打磨|换)(?:下|一下|一点|一些|一遍|一次|一版|个方案|个方式|个思路|之前的|它|这个|这个方案|细节|样式|界面|布局|效果|看看|试试|吧|好看点){0,3}$/i.test(s)) return true
+  if (/^(?:还是|依然|仍然|这个|这里|那块|上面|看起来|有点|感觉|能不能|能否|不够|太|有些|再|稍微|稍|更|再稍微|再来|it['’]s still |still |a (?:little|bit) |make (?:it|that) )[^，。！？\n]{0,16}(?:不行|不对|没用|报错|不够|不好看|没变|太.{1,5}|点|一些|些|不见了|不生效|失败|再试试|错了|一次|一版|bigger|smaller|shorter|longer|lighter|darker|too .+|not working|again)$/i.test(s)) return true
+  if (/^(?:把|将|让|再把|这个|那个|这里的|上面的)?[^，。！？\n]{0,16}(?:颜色|色调|字号|字体|字距|大小|间距|留白|文案|标题|圆角|宽度|高度|位置|阴影|对齐|按钮|边距|透明度|图标|格式|边框|字重|行距|背景|字|对比度)(?:再|稍|更|往|别|有点|太|不够|还是|需要|换|改|调|小|大|加|减|浅|深|靠|移|缩|去|放|用|不要|就|不|变|设|弄)[^，。！？\n]{0,18}$/.test(s)) return true
+  if (/^(?:(?:再把|把|将|让|给)?(?:它|这里|这个|上面|前面|刚刚|刚才|这一[段块部分项]|原来那|同样|那个|第二个|第一个)|(?:also |just )?(?:adjust|tweak|change|move|make) (?:it|this|that|the (?:color|font|size|spacing|layout))\b)/i.test(s) && s.length < 52) return true
+  // Keep an incremental edit of the same subject without swallowing a new,
+  // equally short request about a different part of the project.
+  if (!/(?:再|继续|同样|进一步|改(?:成|为|一下)|换成|也要|也得|也支持|增加|补充|微调|调成|还[是需]|稍|优化一下|加个|改下|加上|also|too\b|again|tweak|adjust)/i.test(s)) return false
+  const existing = anchors(previous)
+  const shared = [...anchors(s)].filter(a => existing.has(a) && !/^(?:继续|优化|调整|一下|修复|实现|功能|显示|支持|改成|添加|增加|also|add|change|adjust|make)$/.test(a))
+  return shared.length >= 2 || (shared.length === 1 && s.length < 25)
+}
 export const clarification = /^(?:不[，,]|不对|(?:我|其实我)?(?:的意思是|是说|说的是|指的是|想说的是|要的(?:是|不是))|(?:这|现在|你|目前|上[一个]版).{0,80}?[，,。；]\s*我(?:真正)?(?:要的|指的|想要的)是|不是.{1,58}(?:而是|是|我要)|改成|改为|换成|换个|不要.{1,45}(?:而是|改|换)|I (?:meant|mean)|not .{1,50} but |instead[,\s]|actually[,\s])/i
 const goalPhrase = /(?:^|[，,：:]\s*)(?:我(?:想要|希望|想|要|需要)(?:的是)?|请(?!求|示|假|问)(?:帮我)?|帮我|I (?:want|need)(?: you)? to |please )\s*(?:能够|能|让我|直接|帮我|可以)?\s*(.+)/i
 const goalAction = /(?:^|[，,：:]\s*)((?:开发|设计|实现|创建|新建|制作|解决|修复|排查|重构|优化|增加|新增|提供|添加|把|改进|支持|接入|构建|分析|研究|调查|比较|验证|生成|完成|部署|发布|集成|改造|改成|切换到|展示|显示|可视化).{3,})/
@@ -34,7 +57,8 @@ export function objective(text: string, fallback: string) {
   const lines = sentences(text)
   const wanted = lines.map(l => l.match(goalPhrase)?.[1]).find(x => x && x.length > 3)
   const action = lines.map(l => l.match(goalAction)?.[1]).find(Boolean)
-  const chosen = wanted || action || lines[0] || prose(fallback) || '对话目标'
+  const chosen = wanted || action || lines.find(s => /(?:默认(?:采用|使用|打开)|确保|务必|必须|需要|应该|应当)/.test(s)) ||
+    lines[0] || prose(fallback) || '对话目标'
   return concise(chosen.replace(/^(?:有(?:没有)?(?:办法|方法|可能)|能不能|可不可以|是否可以|能否|请问|可否|麻烦你|我的意思是|我是说|我要的是)\s*/,'')
     .replace(/(?:那种|那样|就行了|可以吗|吗|呢|吧)$/, ''), 68) || brief(chosen, 68)
 }
@@ -48,6 +72,9 @@ export const problemCue = /(?:但(?:是)?|发现|因为|由于|问题|限制|风
 export const futureCue = /(?:接下来|下一步|我(?:会|要|将|先|打算|准备)|计划(?:先|把|将|增加|是|做)|准备(?:先|把|改|试)|优先(?:尝试|检查)|打算|建议(?:先|尝试|改)|尚(?:未|需)|还(?:需|要)(?:要)?|待(?:核对|确认|验证|检查)|\b(?:next|I['’]ll|I will|we will|plan to|still need|remaining|TODO|pending)\b)/i
 const decisive = /(?:采用|改用|选择|决定|定位到|找到了|识别到|确定|保留|改成|原因|确认|关键|需要|应该|推荐|改为|优先|而是|所以|因此|\b(?:use|choose|chosen|decided|recommend|prefer|instead|enable)\b)/i
 const concrete = /(?:\d+\s*(?:个|项|条|次|ms\b|%|秒|分钟).{0,40}(?:得到|降到|缩短|提高|减少|归出|归为|分成|识别出|通过)|(?:我|我们)(?:新?加了|加入了|补了|实现了|修复了|接通了)|已(?:把|将).{2,36}(?:接入|改为|切换到|迁移到|集成到)|(?:降到|降至|提升至|缩短至|减少到|减至|提高到)\s*\d+)/i
+
+// "I'll fix this" needs its surrounding finding, not a stage of its own.
+export const vagueAction = /^(?:我(?:们)?(?:也|还|会|将|在|先|打算)?)?(?:再|继续)?(?:处理|修复|解决|检查|补上|验证|调整|优化|实现|改掉|改好|补齐)(?:[这那该它]|上述|前面|剩下|一下)/
 
 // Only show milestones whose object can be read directly from the statement.
 // Avoid extracted fragments ending halfway through an instruction or filename.

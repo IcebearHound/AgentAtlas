@@ -14,7 +14,6 @@
   .quick-search{min-width:110px}.view-tabs{gap:22px}.breadcrumb .project-name{max-width:140px}
   .replay{gap:14px;padding-inline:19px}.track-label{gap:8px}.back-live{font-size:11px;gap:5px}
   .map-meta{left:17px}.canvas-toolbar{left:15px}.minimap{right:15px}.map-actions{right:15px}
-  .legend{gap:9px;font-size:10.5px;bottom:69px}.map-top{left:13px;right:13px}
   .inspect-cost{gap:10px}.inspect-tabs{gap:18px}.inspect-tabs button{font-size:12.5px}
 }
 @media(max-width:1000px){
@@ -28,7 +27,6 @@
   .map-meta:has(+.map-pages) div:nth-child(3),.map-meta:has(+.map-pages)>i,.map-meta:has(+.map-pages) .infer-hint{display:none}
   .map-pages{left:48%}
   .map-actions{right:10px}
-  .legend{bottom:69px;right:15px}
 }
 @container(max-width:520px){
   .map-meta:has(+.map-pages){display:none}
@@ -49,10 +47,10 @@
   .journal-head{flex-wrap:wrap;gap:9px}.journal-title{flex:1 0 100%;justify-content:space-between}.journal-head .search-box{max-width:none}
   .journal-inner,.project-content{padding:20px}
   .log-toggle,.project-row{gap:11px;padding:14px}.log-detail{padding:6px 17px 14px 78px}.spark{width:150px;gap:2px}
-  .legend{bottom:26px}.project-summary>div{padding:0 16px}
+  .project-summary>div{padding:0 16px}
 }
 @media(max-width:680px){
-  .brand>span,.project-name,.crumb-right,.brand-divider,.breadcrumb>.project-crumb,.connection,.top-actions .divider,.view-tools .divider,.legend,.minimap{display:none}
+  .brand>span,.project-name,.crumb-right,.brand-divider,.breadcrumb>.project-crumb,.connection,.top-actions .divider,.view-tools .divider,.minimap{display:none}
   .topbar,.viewbar{padding-inline:11px}
   .topbar{gap:5px}.brand svg{width:28px;height:28px}
   .top-actions{gap:1px}.top-actions .action,.top-actions .icon{width:30px;height:30px;padding:0;margin:0}
@@ -62,9 +60,7 @@
   .view-tools{gap:1px}.view-tools .icon,.view-tools .action,.quick-search{width:29px}
   .map-meta{font-size:11px;gap:8px;top:20px}.map-meta svg{width:13px}
   .canvas-toolbar{bottom:13px;left:13px;padding:3px;gap:1px}
-  .map-top{flex-wrap:wrap}.switcher button,.queue{font-size:12px;padding:7px;gap:5px}.queue{height:37px}.switcher{gap:0;padding:3px}
-  .map-index{left:15px;top:61px;font-size:11px}
-  .map-index.gap-link{right:15px}
+  .switcher button,.queue{font-size:12px;padding:7px;gap:5px}.queue{height:37px}.switcher{gap:0;padding:3px}
   .map-actions{top:10px;right:12px}
   .replay{padding:8px 12px;min-height:66px;gap:10px}
   .replay-controls{gap:2px}.replay-controls .icon{width:24px}.play{width:33px;height:33px}
@@ -93,10 +89,11 @@
   .project-matrix .matrix-head .search-box{width:auto;min-width:0;flex:1}
   .matrix-head select{max-width:45%;padding:6px}
   .matrix-scroll th:first-child{padding-left:9px;width:117px}
-  .matrix-scroll table{min-width:calc(221px + var(--sessions)*84px)}
+  .matrix-scroll table{min-width:calc(117px + var(--sessions)*92px)}
   .matrix-scroll th div span{max-width:88px}
   .matrix-scroll th div svg{display:none}
-  .project-tabs{display:flex;width:max-content;max-width:100%}
+  .project-tabs.switcher{display:grid;width:100%;grid-template-columns:1fr 1fr}
+  .project-findings code{display:none}
   .project-tabs button{flex:1;min-width:0}
 }
 @media(max-width:475px){
@@ -118,7 +115,7 @@
   .replay{min-height:50px;padding-block:4px}.topbar,.viewbar{height:43px}
   .inspect-top{min-height:38px}.inspect-heading{padding-block:9px}.inspect-heading h2{font-size:16px}
   .inspect-tabs{height:35px;min-height:35px}.inspect-foot{padding-block:7px}.inspector{--pad:14px}
-  .map-meta,.map-index,.legend,.minimap{display:none}
+  .map-meta,.minimap{display:none}
 }
 @media(prefers-reduced-motion:reduce){
   *,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important}

@@ -67,8 +67,33 @@ export async function save(name: string, content: string) {
 }
 export async function copy(text: string) {
   if (api) return host<void>({ method: 'copy', text })
-  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text)
-  throw new Error('无法访问剪贴板，请选中文本手动复制。')
+  // An opaque frame can support a copy gesture but deny Clipboard API.
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return } catch { /* try the active copy gesture */ }
+  }
+  const selection = document.getSelection()
+  const range = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined
+  const previous = document.activeElement as HTMLElement | null
+  const input = document.createElement('textarea')
+  input.value = text
+  input.readOnly = true
+  input.style.cssText = 'position:fixed;left:-10000px;top:0;opacity:0'
+  const container = document.querySelector('dialog[open]') || document.body
+  container.append(input)
+  try {
+    input.select()
+    if (!document.execCommand('copy')) throw new Error('无法访问剪贴板，请选中文本手动复制。')
+  } finally {
+    input.remove()
+    previous?.focus({ preventScroll:true })
+    if (range && selection && range.startContainer.isConnected) {
+      selection.removeAllRanges(); selection.addRange(range)
+    }
+  }
+}
+export async function draft(value: string, target: 'active' | 'side' | 'new') {
+  if (ATLAS_PANEL) return (await import('./panel.ts')).draft(value, target)
+  return false
 }
 export function recall<T>(key: string, fallback: T): T {
   try {

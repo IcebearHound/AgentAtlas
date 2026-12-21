@@ -1,0 +1,119 @@
+.knowledge-nav,.knowledge-layers,.knowledge-layers button,.knowledge-scope,.project-knowledge,.knowledge-goal,
+.knowledge-goal small,.topic-tabs,.topic-links,.insight-origin,.topic-rating h3,.insight-section h3,.no-conclusion{display:flex;align-items:center}
+.knowledge-nav{flex:none;gap:15px;padding:8px 22px;min-height:49px;background:var(--paper);border-bottom:1px solid var(--line)}
+.knowledge-layers{background:var(--panel);border-radius:9px;padding:3px;gap:2px}
+.knowledge-layers button{height:29px;gap:6px;padding:0 11px;border-radius:7px;font-size:13px;color:var(--muted)}
+.knowledge-layers button:hover,.knowledge-scope,.project-knowledge{color:var(--copy)}
+.knowledge-layers button[aria-pressed=true]{background:var(--paper);box-shadow:0 0 0 1px var(--line),var(--shadow-node);color:var(--deep);font-weight:600}
+.knowledge-layers small{font:500 11px/1 var(--mono)}
+.knowledge-scope{gap:6px;margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap}
+.knowledge-scope code{font:11.5px var(--mono);color:var(--quiet)}
+.project-knowledge{font-size:12.5px;border-left:1px solid var(--line);padding:4px 0 4px 15px;gap:5px}
+.project-knowledge:hover{color:var(--deep)}
+.knowledge-goals{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;max-width:1390px;width:100%;margin:0 auto;background:var(--paper)}
+.knowledge-goal{flex:none;align-items:flex-start;gap:14px;padding:23px 30px 22px;border-bottom:1px solid var(--line)}
+.goal-compass{color:var(--primary);background:var(--tint);border-radius:15px;width:47px;height:47px;display:grid;place-items:center;flex:none}
+.knowledge-goal small,.topic-reader header small{font-size:12.5px;gap:8px;color:var(--muted)}
+.knowledge-goal small i{width:3px;height:3px;background:var(--edge);border-radius:50%}
+.knowledge-goal h1{font-size:clamp(17px,1.55vw,21px);line-height:1.5;margin-top:3px;overflow-wrap:anywhere}
+.knowledge-goal h1 button{color:var(--muted);vertical-align:middle;margin-left:5px;border-radius:5px;padding:3px}
+.knowledge-goal h1 button:hover{background:var(--hover);color:var(--deep)}
+.knowledge-goal small button{font-size:12px;color:var(--deep)}
+.topic-split{display:grid;grid-template-columns:clamp(313px,34%,430px) minmax(0,1fr);min-height:0;flex:1}
+.topic-nav{min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+.topic-tabs{padding:14px 19px 3px;gap:6px}
+.topic-tabs button{font-size:13px;font-weight:550;color:var(--muted);padding:8px 11px;gap:6px;border-radius:7px}
+.topic-tabs button[aria-pressed=true],.topic-links button:hover{color:var(--deep);background:var(--tint)}
+.topic-tabs button:hover{color:var(--primary)}
+.topic-list{overflow:auto;padding:9px 14px 25px 35px}
+.topic-link{position:relative;display:flex;flex-direction:column;border-radius:11px;padding:14px 26px 14px 16px;align-items:stretch;gap:5px;text-align:left;white-space:normal;line-height:1.55;width:100%;overflow-wrap:anywhere}
+.topic-link:hover{background:var(--panel)}
+.topic-link:before{content:'';position:absolute;left:-11px;top:0;height:100%;border-left:1.5px solid var(--edge);opacity:.73}
+.topic-link:first-child:before{top:24px;height:calc(100% - 24px)}
+.topic-link:last-child:before{height:26px}
+.topic-link:only-child:before{display:none}
+.topic-link:after{content:'';position:absolute;width:7px;height:7px;background:var(--paper);border:1.5px solid var(--edge);border-radius:50%;left:-15px;top:21px}
+.topic-link strong{font-size:15px;line-height:1.5}
+.topic-link small{font-size:11px;color:var(--status);margin-left:9px;white-space:nowrap}
+.topic-link span{font-size:13px;font-weight:400;line-height:1.7;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.topic-link>svg{position:absolute;right:10px;top:18px;color:var(--quiet)}
+.topic-link[aria-pressed=true]{background:var(--tint)}
+.topic-link[aria-pressed=true] strong,.topic-link[aria-pressed=true]>svg{color:var(--deep)}
+.topic-link[aria-pressed=true]:after{border-color:var(--primary);background:var(--primary);box-shadow:0 0 0 4px var(--tint)}
+.topic-reader{overflow:auto;padding:25px clamp(24px,3.7vw,58px) 36px;overflow-wrap:anywhere}
+.topic-reader header h2{font-weight:650;font-size:22px;line-height:1.4;margin:6px 0 13px}
+.topic-problem,.topic-question{display:block;width:100%;font-size:14px;line-height:1.75;color:var(--copy);padding:12px 16px;background:var(--panel);border-radius:11px}
+.topic-problem p{margin:4px 0 0}
+.topic-problem b{color:var(--muted);font-size:12.5px}
+.topic-question{display:flex;text-align:left;white-space:normal;justify-content:flex-start;gap:8px;font-weight:400}
+.topic-question:hover{color:var(--primary)}
+.insight-section,.topic-rating{margin-top:23px}
+.insight-section+.insight-section,.topic-rating{border-top:1px solid var(--line);padding-top:20px}
+.insight-section h3,.topic-rating h3{gap:7px;font-size:14px}
+.insight-section h3 svg{color:var(--status)}
+.insight-section h3 small{color:var(--quiet);font:12px var(--mono)}
+.insight{margin-top:11px}
+.insight p{color:var(--copy);font-size:15px;line-height:1.85;margin:0;text-wrap:pretty}
+.insight p b{color:var(--ink);font-weight:600}
+.insight-origin{gap:6px 15px;margin:5px 0;flex-wrap:wrap}
+.insight-origin button,.show-insights{font-size:12px;padding:2px 0;color:var(--quiet);font-weight:450;gap:3px}
+.insight-origin button:hover,.show-insights{color:var(--deep)}
+.show-insights{margin-top:4px;font-size:13px}
+.no-conclusion{gap:7px;color:var(--muted);line-height:1.6}
+.topic-rating .mastery-select{display:flex;flex-wrap:wrap;margin:12px 0;gap:7px}
+.topic-rating .mastery-select button{width:auto;padding-inline:12px;height:34px;justify-content:center}
+.topic-links{gap:6px;flex-wrap:wrap;margin-top:18px}
+.topic-links button{gap:3px;border-radius:6px;color:var(--muted);font-size:12.5px;padding:6px 9px;background:var(--panel)}
+.topic-links button:last-child{color:var(--deep);background:none}
+@media(max-width:899px){
+  .knowledge-nav{padding:7px 13px;gap:10px}
+  .knowledge-scope code{display:none}
+  .topic-reader{padding:19px 21px 25px}
+  .topic-reader .mastery-select{display:grid;grid-template-columns:1fr 1fr}
+  .topic-link{padding:11px 23px 11px 12px}
+  .knowledge-goal{padding:17px 21px}
+  .topic-split{grid-template-columns:290px minmax(0,1fr)}
+}
+@media(max-width:720px){
+  .topic-split{display:flex;flex-direction:column}
+  .topic-nav{border-right:0;flex:1}
+  .knowledge-goals:not(.reading-topic) .topic-reader,.reading-topic .topic-nav,.reading-topic .knowledge-goal{display:none}
+  .topic-link[aria-pressed=true]{background:none}
+  .topic-link[aria-pressed=true] strong{color:var(--ink)}
+  .topic-link:active{background:var(--tint)}
+  .topic-link:after{top:18px}
+  .topic-tabs{padding-top:10px}
+  .topic-list{padding-top:5px}
+  .topic-link strong{font-size:15px}
+  .topic-link span{font-size:13.5px;line-height:1.6;-webkit-line-clamp:3}
+  .knowledge-goal h1{font-size:16px;line-height:1.5}
+  .goal-compass{width:37px;height:37px;border-radius:12px}
+  .goal-compass svg{width:20px;height:20px}
+  .knowledge-goal{gap:10px;padding:16px 17px}
+  .topic-reader header h2{font-size:19px}
+  .topic-reader{padding:18px 17px}
+  .insight p{font-size:14.5px}
+  .insight-section+.insight-section,.topic-rating{margin-top:17px;padding-top:16px}
+  .knowledge-nav{gap:7px}
+  .knowledge-nav .knowledge-back span,.knowledge-layers small,.project-knowledge svg:last-child{display:none}
+  .project-knowledge{padding-left:9px}
+  .knowledge-layers button{font-size:12px;padding:0 10px}
+}
+@media(max-width:545px){
+  .knowledge-nav{gap:4px;padding:6px 10px}
+  .knowledge-layers button{padding:0 9px;font-size:12.5px}
+  .knowledge-scope{gap:4px;font-size:12px}
+  .knowledge-layers button svg,.knowledge-scope svg,.project-knowledge span{display:none}
+  .project-knowledge{margin-left:4px;padding:6px 7px 6px 11px}
+}
+@media(max-width:359px){
+  .knowledge-nav{padding-inline:6px}
+  .knowledge-layers button{padding-inline:6px}
+  .project-knowledge{padding:6px;margin:0}
+  .knowledge-scope{font-size:11.5px}
+}
+@media(max-height:565px) {
+  .knowledge-goal{padding-block:9px}
+  .goal-compass{display:none}
+  .knowledge-goal h1{font-size:15px}
+}

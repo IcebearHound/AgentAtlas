@@ -28,16 +28,19 @@ test('non-transactional screenshots and earlier checks in a sequence cannot cert
   assert.equal(a.concepts.find(c=>c.id==='bundling')?.level,'checked')
 })
 
-test('general self-ratings travel with the developer; private notes and project identifiers stay local', () => {
-  const a=withMark({},'repo1','stream',{state:'known',checked:true,note:'private notes'})
-  const b=withMark(a,'repo1','symbol:engine',{state:'partial',note:'implementation'})
-  assert.equal(marksFor(b,'repo1').stream.note,'private notes')
-  assert.equal(marksFor(b,'repo1')['symbol:engine'].state,'partial')
-  assert.deepEqual(marksFor(b,'repo2'),{stream:{state:'known',checked:true}})
-  const c=withMark(b,'repo2','stream',{state:'partial',note:'another'})
-  assert.equal(marksFor(c,'repo1').stream.note,'private notes')
-  assert.equal(marksFor(c,'repo2').stream.note,'another')
-  assert.equal(marksFor(c,'repo1').stream.state,'partial')
+test('ratings, quiz results, notes and identifiers belong to one project AND one conversation', () => {
+  const one={...session('s'),scope:'repo1'}, two={...session('s2'),scope:'repo1'}, three={...session('s'),scope:'repo2'}
+  const a=withMark({stream:{state:'known'},'project/5/repo1/stream':{state:'unconfirmed',note:'legacy'}},one,'stream',{state:'known',checked:true,note:'private notes'})
+  const b=withMark(a,one,'symbol:engine',{state:'partial',note:'implementation'})
+  assert.equal(marksFor(b,one).stream.note,'private notes')
+  assert.equal(marksFor(b,one)['symbol:engine'].state,'partial')
+  assert.deepEqual(marksFor(b,two),{})
+  assert.deepEqual(marksFor(b,three),{})
+  const c=withMark(b,two,'stream',{state:'partial',note:'another'})
+  assert.equal(marksFor(c,one).stream.note,'private notes')
+  assert.equal(marksFor(c,two).stream.note,'another')
+  assert.equal(marksFor(c,one).stream.state,'known')
+  assert.equal(c['project/5/repo1/stream'].note,'legacy')
 })
 
 test('exported coverage is grounded, includes trace IDs, and never copies private learning notes',()=>{

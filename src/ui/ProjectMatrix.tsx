@@ -1,6 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { ArrowUpRight, Network, Search } from 'lucide-react'
-import { gap, gapLabels } from '../core/frontier.ts'
+import { gap, gapLabels, marksFor } from '../core/frontier.ts'
 import type { Atlas, Concept, Marks, Session } from '../core/types.ts'
 import { Blank, groupIcon, LEVELS, MASTERY, shortDate } from './shared.tsx'
 
@@ -16,6 +16,7 @@ export function ProjectMatrix({ rows, sessions, marks, open }: {
   const [search, query] = useState('')
   const [filter, set] = useState('all')
   const [limit, expand] = useState(50)
+  const ratings = sessions.map(s => marksFor(marks, s))
   const concepts = useMemo(() => {
     const pool = new Map<string, Item>()
     rows.forEach((row, i) => {
@@ -30,7 +31,7 @@ export function ProjectMatrix({ rows, sessions, marks, open }: {
   const visible = concepts.filter(c => (!match || (c.label + c.group).toLowerCase().includes(match)) && (
     filter === 'all' || filter === 'shared' && c.cells.size > 1 ||
     filter === 'gaps' && [...c.cells.values()].some(x => gap(x)) ||
-    filter === 'learn' && marks[c.id]?.state !== 'known'))
+    filter === 'learn' && [...c.cells.keys()].some(i => ratings[i][c.id]?.state !== 'known')))
   return <section className="project-matrix">
     <div className="matrix-head">
       <h3>会话 × 概念 <small>{visible.length} / {concepts.length}</small></h3>
@@ -40,10 +41,10 @@ export function ProjectMatrix({ rows, sessions, marks, open }: {
         <option value="gaps">有证据缺口</option><option value="learn">尚未确认掌握</option>
       </select>
     </div>
-    <p className="hint">点击色块定位该对话中的概念和证据。每列独立判断，不用其他会话的通过记录抵消失败。横线表示本段未识别。</p>
+    <p className="hint">每列只显示该对话的证据和自评。点色块查看依据，横线表示本段未识别。</p>
     {visible.length ? <div className="matrix-scroll">
       <table aria-label="项目概念证据对照" style={{ '--sessions': sessions.length } as CSSProperties}>
-        <thead><tr><th scope="col">概念</th><th scope="col">我的掌握</th>
+        <thead><tr><th scope="col">技术细节</th>
           {sessions.map((s,i) => <th scope="col" key={s.id}>
             <button title={s.title + ' · ' + shortDate(s.updated)} onClick={() => open(s)}>
               <span>{index(i)}<ArrowUpRight size={12} /></span><b>{s.title}</b>
@@ -51,18 +52,18 @@ export function ProjectMatrix({ rows, sessions, marks, open }: {
           </th>)}
         </tr></thead>
         <tbody>{visible.slice(0,limit).map(row => {
-          const Icon = groupIcon(row.group), mastery = MASTERY[marks[row.id]?.state || 'unconfirmed']
+          const Icon = groupIcon(row.group)
           return <tr key={row.id}>
             <th scope="row"><div title={row.group + ' · ' + row.label}><Icon size={15} /><span>{row.label}</span></div></th>
-            <td><span className={`badge ${mastery.tone}`}><mastery.icon size={13} />{mastery.label}</span></td>
             {sessions.map((s,i) => {
               const c = row.cells.get(i)
               if (!c) return <td key={s.id} title={rows[i] ? '本段未识别到该概念' : '本段没有可读事件'}>{rows[i] ? '—' : '···'}</td>
               const level = LEVELS[c.level], reason = gap(c)
+              const mastery = MASTERY[ratings[i][c.id]?.state || 'unconfirmed']
               return <td key={s.id}><button className={`cell ${level.tone}`} onClick={() => open(s, c.id)}
                 aria-label={s.title + ' · ' + c.label + ' · ' + level.label}
-                title={s.title + '\n' + c.label + ' · ' + (reason ? gapLabels[reason] : level.label) + ' · ' + c.entries.length + ' 条证据'}>
-                <level.icon size={14} />{labels[c.level]}
+                title={s.title + '\n' + c.label + ' · ' + (reason ? gapLabels[reason] : level.label) + ' · ' + c.entries.length + ' 条证据 · ' + mastery.label}>
+                <level.icon size={14} />{labels[c.level]}<small>{mastery.label}</small>
               </button></td>
             })}
           </tr>

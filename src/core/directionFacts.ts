@@ -8,6 +8,9 @@ export interface Reference { id: string; time?: number; turn?: string; order?: n
 export interface Statement extends Reference {
   type: 'request' | 'choice' | 'progress' | 'answer' | 'plan'
   text: string
+  images?: number
+  clipped?: boolean
+  refinement?: boolean
   example?: Entry['example'] & { title: string }
 }
 export interface Work extends Reference {
@@ -17,16 +20,23 @@ export interface Work extends Reference {
   files: string[]
   observed: string[]
   symbols: string[]
+  /** First declaration in each edited source file, anchored to the actual patch. */
+  definitions?: Change[]
   changes: Change[]
   activities: number
+  operations?: Partial<Record<'read' | 'edit' | 'build' | 'preview' | 'run' | 'search', number>>
+  issue?: Reference
+  pending?: number
+  lastEdit?: Reference
 }
-export interface Change extends Reference { text: string; confirmed: boolean }
+export interface Change extends Reference { text: string; confirmed: boolean; file?: string }
 export interface Verdict extends Reference {
   type: 'check' | 'revert' | 'end' | 'measurement'
   result: Result
   label: string
   detail?: string
   metrics?: string
+  readings?: { label: string; value: number; unit: string }[]
   key?: string
 }
 export type DirectionFact = Statement | Work | Verdict
@@ -44,7 +54,8 @@ function diagnostic(e: Entry, metrics?: string) {
   const lines = e.output.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^(?:[✓✔]|ok\s+\d|at |file:|https?:|[>{[]|.*?node_modules[\\/])/.test(l))
   const errors = e.result === 'error' ? lines.filter(l =>
     /(?:\b(?:expected|actual|assertion[a-z]*|received|missing|fail(?:ed|ure)?|error|timeout|cannot|unable to|not found)\b|(?:Error|Exception):|失败|预期|实际|超时|错误)/i.test(l) &&
-    !/^(?:fail(?:ed)?\s*:?\s*\d*|error|exit code:.*)$/i.test(l)).slice(0, 3) : []
+    !/^(?:[ℹ#]\s*)?(?:fail(?:ed)?\s*:?\s*\d*|\d+ failed|error|exit code:.*)$/i.test(l) &&
+    !/^(?:Error Context:|attachment #)|[\\/](?:error-context\.md|test-failed-\d+\.png|trace\.zip)$/i.test(l)).slice(0, 3) : []
   const counts = lines.filter(l => !/^(?:test|it)\s+.*(?:\.{3}|:)/i.test(l)).join('\n').match(totals)
   return brief([...new Set([metrics, ...errors, ...(counts || []).slice(-3)].filter(Boolean))].join(' · '), 204) || undefined
 }
@@ -59,7 +70,7 @@ function addUnique(list: string[], values: string[], limit = 12) {
 // Describe only local, unambiguous changes. Don't ship source lines, string
 // literals or guessed semantic effects ("faster", "safe", "fixed") to the map.
 const setting = /^(?:(?:const|let|var|val|final|static|public|private)\s+)*([a-zA-Z_][\w.]{1,50})\s*[:=]\s*(-?\d{1,8}(?:\.\d{1,6})?|true|false)\s*[,;]?$/i
-const call = /^(?:return\s+)?([a-zA-Z_][\w.]{1,42})\(\s*([\w.,\s]+)\s*\)\s*;?$/
+const call = /^(?:return\s+)?(?:await\s+)?([a-zA-Z_][\w.]{1,42})\(\s*([\w.,\s]*)\s*\)\s*;?$/
 const privateName = /(?:token|passw|secret|phone|auth|key$|credential|pin$)/i
 function difference(a: string, b: string) {
   const before = a.match(setting), after = b.match(setting)
@@ -85,7 +96,8 @@ function changesIn(e: Entry) {
     if (!lines[i - 1].startsWith('-') || !lines[i].startsWith('+') ||
         lines[i - 2]?.startsWith('-') || lines[i + 1]?.startsWith('+')) continue
     const text = difference(lines[i - 1].slice(1).trim(), lines[i].slice(1).trim())
-    if (text) changes.push({ id: e.id, time: e.time, text, confirmed: e.result === 'ok' })
+    if (text) changes.push({ id: e.id, time: e.time, text, confirmed: e.result === 'ok',
+      file: e.files?.length === 1 ? base(e.files[0]) : undefined })
   }
   return changes
 }
@@ -103,30 +115,50 @@ export function indexDirections(entries: Entry[]): DirectionFact[] {
       const type = e.kind === 'task' ? e.choice || /^用户选择：/.test(text) ? 'choice' : 'request'
         : e.kind === 'plan' || /^计划进度 ·/.test(e.title) ? 'plan'
           : e.kind === 'summary' ? 'answer' : 'progress'
-      facts.push({ ...ref, type, text: text.slice(0, 5000),
+      facts.push({ ...ref, type, text: text.slice(0, 5000), images: e.images, clipped: text.length > 5000 || undefined,
         example: e.example ? { ...e.example, title: e.title } : undefined })
     } else if (e.kind === 'check' || e.kind === 'revert' ||
       (e.kind === 'run' && /\b(?:bench(?:mark)?|perf|eval(?:uate)?)\b/i.test(e.command || ''))) {
-      const metrics = [...measures({entries:[e]}).values()].slice(0,4).map(m=>m.excerpt).join(' · ') || undefined
+      const measured = [...measures({entries:[e]}).values()].slice(0,4)
+      const metrics = measured.map(m=>m.excerpt).join(' · ') || undefined
       if (e.kind === 'run' && !metrics) continue
-      const key = e.kind === 'check' && !e.cwd?.includes('〈已隐藏〉') ? commandKey(e) : undefined
+      const key = e.kind !== 'revert' && !e.cwd?.includes('〈已隐藏〉') ?
+        commandKey(e.checkInvocation ? {...e, command:e.checkInvocation} : e) : undefined
       facts.push({ ...ref, type: e.kind === 'run' ? 'measurement' : e.kind, label: brief(e.title, 100),
-        metrics, detail: diagnostic(e, metrics), result: e.result, key: key && key.length <= 720 ? key : undefined })
+        metrics, readings: metrics ? measured.map(({label,value,unit}) => ({label,value,unit})) : undefined,
+        detail: diagnostic(e, metrics), result: e.result, key: key && key.length <= 720 ? key : undefined })
     } else {
       const last = facts.at(-1)
       const work: Work = last?.type === 'work' && last.turn === e.turn ? last :
         { ...ref, type: 'work', edits: 0, written: 0, activities: 0, files: [], observed: [], symbols: [], changes: [] }
       if (last !== work) facts.push(work)
       work.activities++
+      const operation = e.kind === 'read' || e.kind === 'search' || e.kind === 'edit' ? e.kind :
+        /\b(?:build|compile|package|bundle|pack)\b/i.test(e.command || '') ? 'build' :
+        /(?:截图|预览|浏览器|检查界面|screenshot|preview|browser)/i.test(e.title) ? 'preview' : 'run'
+      const counts = work.operations ??= {}
+      counts[operation] = (counts[operation] || 0) + 1
+      if (e.result === 'error') work.issue = ref
+      if (e.result === 'pending') work.pending = (work.pending || 0) + 1
       const files = (e.files || []).map(f => brief(f.replaceAll('\\','/').split('/').slice(-3).join('/'), 118))
       if (e.kind === 'edit' && ['ok','observed'].includes(e.result)) {
         if (!work.edits) Object.assign(work, ref)
+        work.lastEdit = ref
         work.edits++
         if (e.result === 'ok') work.written++
         addUnique(work.files, files, 24)
         if (work.changes.length < 8 && e.diff) work.changes.push(...changesIn(e))
-        for (const m of (e.diff || '').matchAll(/^\+\s*(?:(?:public|private|export|async|default|pub|static)\s+)*(?:class|interface|def|fn|function|struct|type|enum|func)\s+([\w$]{3,60})/gm)) {
+        const file = files.length === 1 ? base(files[0]) : undefined
+        for (const m of (e.diff || '').matchAll(/^\+\s*(?:(?:public|private|export|async|default|pub|static)\s+)*(?:class|interface|def|fn|function|struct|type|enum|func)\s+([a-zA-Z_$][\w$]{2,59})\b/gm)) {
+          if (privateName.test(m[1])) continue
           addUnique(work.symbols, [m[1]], 12)
+          if (!file || !/\.(?:[cm]?[tj]sx?|py|rb|go|rs|cs|java|kt|cpp|cc|swift|php)$/i.test(file) ||
+              /(?:^|[.\/_-])(?:test[s]?|spec|fixtures?)(?:[.\/_-]|$)/i.test(files[0]) ||
+              /(?:type|interface|enum)\s+\S+$/.test(m[0]) || /^(?:main|init|setup|test\w*|example|props|render)$/i.test(m[1])) continue
+          const definitions = work.definitions ??= []
+          if (definitions.length < 8 && !definitions.some(d => d.file === file)) {
+            definitions.push({ ...ref, file, text: '涉及 ' + m[1], confirmed: e.result === 'ok' })
+          }
         }
       } else if (e.kind === 'read' || e.kind === 'search') {
         addUnique(work.observed, files.map(base), 8)

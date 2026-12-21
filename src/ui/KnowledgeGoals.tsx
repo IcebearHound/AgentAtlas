@@ -1,0 +1,164 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, CircleHelp, FileQuestion, FolderOpen, Lightbulb, MessageSquareText, Network, ScanSearch, Search, ShieldAlert, Target, Telescope, UserRound, X } from 'lucide-react'
+import type { Insight, KnowledgeMap, Topic } from '../core/knowledge.ts'
+import { brief, type Concept, type Mark, type Marks, type Session } from '../core/types.ts'
+import type { Reference } from '../core/directionFacts.ts'
+import { Blank, MASTERY, masteryKeys, shortDate } from './shared.tsx'
+import type { Overview } from './useDirections.ts'
+
+export function KnowledgeNav({ detailed, back, change, project, session, total }: {
+  detailed: boolean; back?: () => void; change: (detailed: boolean) => void; project?: () => void; session: Session; total: number
+}) {
+  return <div className="knowledge-nav">
+    <button className="knowledge-back" aria-label="返回上一步" disabled={!back} title="返回上一步 (Alt + ←)" onClick={back}>
+      <ArrowLeft size={16}/><span>上一步</span>
+    </button>
+    <div className="knowledge-layers" role="group" aria-label="知识层次">
+      <button aria-pressed={!detailed} onClick={() => change(false)}><Target size={15}/>目标知识</button>
+      <button aria-pressed={detailed} aria-label="技术细节" onClick={() => change(true)}><Network size={15}/>技术细节<small>{total}</small></button>
+    </div>
+    <div className="knowledge-scope" title={session.title + (session.thread ? ' · ' + session.thread : '')}>
+      <MessageSquareText size={14}/><span>{session.source === 'demo' ? '示例对话' : session.source === 'codex' ? '仅此对话' : '仅此文件'}</span>
+      {session.thread && <code>{session.thread.slice(-8)}</code>}
+    </div>
+    {project && <button className="project-knowledge" aria-label="查看项目知识" title={'查看项目知识 · ' + session.project} onClick={project}>
+      <FolderOpen size={15}/><span>项目知识</span><ArrowUpRight size={14}/>
+    </button>}
+  </div>
+}
+
+interface Props {
+  data: KnowledgeMap
+  book: Overview
+  selected?: string
+  choose: (id: string) => void
+  query?: string
+  search: (value?: string) => void
+  gaps: boolean
+  filter: (value: boolean) => void
+  marks: Marks
+  mark: (id: string, value: Mark) => void
+  reveal: (source: Reference) => void
+  details: () => void
+  concepts: Concept[]
+  concept: (id: string) => void
+  scroll: Map<string,number>
+  reset: () => void
+}
+const groups = {
+  knowledge: { label:'结论与发现', tone:'green', icon:Lightbulb },
+  limit: { label:'限制与反例', tone:'amber', icon:ShieldAlert },
+  open: { label:'待确认', tone:'red', icon:CircleHelp },
+  proposal: { label:'探索中', tone:'blue', icon:Telescope },
+}
+const topicKey = (t: Topic) => 'topic:' + t.id
+function Section({ topic, kind, reveal }: Pick<Props,'reveal'> & { topic: Topic; kind: Insight['kind'] }) {
+  const [expanded, expand] = useState(false)
+  const list = topic.insights.filter(i => i.kind === kind)
+  if (!list.length) return null
+  const {label,tone,icon:Icon} = groups[kind]
+  const shown = kind === 'knowledge' ? 2 : 1
+  return <section className={'insight-section ' + tone}>
+    <h3><Icon size={17}/>{label}{list.length > 1 && <small>{list.length}</small>}</h3>
+    {list.slice(0,expanded ? undefined : shown).map((i,n) =>
+      <div className="insight" key={i.sources[0].source.id + '/' + n}>
+        <p data-fragment>{i.label && <b>{i.label} · </b>}{i.text}</p>
+        <div className="insight-origin">
+          {i.sources.map(({source,label,text}, k) => <button key={k} title={text + '\n定位这条记录'} onClick={() => reveal(source)}>
+            {label}{source.time ? ' · ' + shortDate(source.time) : ''}<ArrowUpRight size={13}/>
+          </button>)}
+        </div>
+      </div>)}
+    {list.length > shown && <button className="show-insights" onClick={() => expand(!expanded)}>
+      {expanded ? '收起' : '再看 ' + (list.length-shown) + ' 条' }<ChevronDown size={13} style={{transform:expanded?'rotate(180deg)':undefined}}/>
+    </button>}
+  </section>
+}
+function TopicReader({ topic, marks, mark, concept, concepts, reveal, details, scroll }: Props & { topic: Topic }) {
+  const key = topicKey(topic)
+  const rating = marks[key] || { state:'unconfirmed' }
+  const evidence = new Set(topic.insights.flatMap(p => p.sources.map(s => s.source.id)))
+  const related = concepts.filter(c => c.group !== '语言' && c.group !== '项目模块' && c.group !== '项目术语' &&
+    c.entries.some(e => evidence.has(e.id))).slice(0,5)
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { if (ref.current) ref.current.scrollTop = scroll.get(key) || 0 }, [key,scroll])
+  const pending = !topic.insights.some(i => i.kind === 'knowledge')
+  return <article className="topic-reader" ref={ref} aria-label="知识要点" onScroll={e => scroll.set(key,e.currentTarget.scrollTop)}>
+    <header><div><small>{topic.period ? '本地复盘 · ' + topic.period : '根据公开记录归纳'}</small><h2>{topic.label}</h2></div></header>
+    {topic.problem && <section className="topic-problem"><b>要解决的问题</b><p>{topic.problem}</p></section>}
+    {!topic.problem && topic.question && topic.insights.length > 0 &&
+      <button className="topic-question" title={topic.question.text} onClick={() => reveal(topic.question!)}>
+        <MessageSquareText size={15}/><span>当时的目标 · {brief(topic.question.text,90)}</span><ArrowUpRight size={13}/>
+      </button>}
+    {pending && <p className="no-conclusion"><FileQuestion size={15}/>还没有明确结论。{!topic.insights.length && '等待公开说明或实验结果。'}</p>}
+    {(['knowledge','limit','open','proposal'] as const).map(kind =>
+      <Section key={kind} topic={topic} kind={kind} reveal={reveal}/>)}
+    <div className="topic-rating">
+      <h3><UserRound size={16}/>我对这个问题的理解</h3>
+      <div className="mastery-select">{masteryKeys.map(k => {
+        const { tone, label, icon: Icon } = MASTERY[k]
+        return <button key={k} className={tone + (rating.state === k ? ' selected' : '')} aria-pressed={rating.state === k}
+          onClick={() => mark(key,{...rating,state:k})}><Icon size={14}/>{label}{rating.state === k && <Check size={13}/>}</button>
+      })}</div>
+    </div>
+    <div className="topic-links">
+      {related.map(c => <button key={c.id} title="同一条记录中提到" onClick={() => concept(c.id)}>{c.label}</button>)}
+      <button onClick={details}>查看技术细节<ChevronRight size={13}/></button>
+    </div>
+  </article>
+}
+export function KnowledgeGoals(props: Props) {
+  const { data, selected, choose, book, reveal, marks, scroll, gaps, filter, query, search } = props
+  const { title, goal } = data
+  const term = query?.trim().toLowerCase()
+  const topics = !term ? data.topics : data.topics.flatMap(t => {
+    if ([t.label,t.problem,t.question?.text].some(s=>s?.toLowerCase().includes(term))) return [t]
+    const insights = t.insights.filter(i=>[i.label,i.text].some(s=>s?.toLowerCase().includes(term)))
+    return insights.length ? [{...t,insights}] : []
+  })
+  const boundaries = topics.filter(t => !t.insights.some(i=>i.kind==='knowledge') || t.insights.some(i => i.kind === 'open' || i.kind === 'limit'))
+  const list = gaps ? boundaries : topics
+  const active = list.find(t => t.id === selected) || list[0]
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (ref.current && !book.pending) ref.current.scrollTop = scroll.get('index') || 0
+  }, [scroll,book.pending,selected])
+  if (book.pending) return <div className="blank"><progress max={100} value={book.progress}/>正在还原完整目标 · {book.progress}%</div>
+  return <section className={'knowledge-goals' + (selected && active ? ' reading-topic' : '')}>
+    <header className="knowledge-goal">
+      <div className="goal-compass"><Target size={24}/></div>
+      <div><small>{goal ? '对话总目标' : '对话主题'}<i/>{book.scope}
+        {book.error && <button onClick={book.retry}>重试</button>}
+        {book.scope === '截至历史片段' && <button onClick={props.reset}>回到全程</button>}
+      </small>
+      <h1>{title}{goal && <button title="查看目标原文" aria-label="查看目标原文" onClick={() => reveal(goal)}><ArrowUpRight size={17}/></button>}</h1></div>
+    </header>
+    {query != null && <div className="chat-search"><label className="search-box"><Search size={15}/>
+      <input autoFocus aria-label="搜索目标与知识" placeholder="搜索目标、问题和结论…" value={query}
+        onChange={e=>search(e.target.value)} onKeyDown={e=>{ if (e.key==='Escape') search() }}/>
+      <button onClick={()=>search()} aria-label="关闭知识搜索"><X size={15}/></button></label></div>}
+    {data.topics.length ? <div className="topic-split">
+      <div className="topic-nav">
+        <div className="topic-tabs">
+          <button aria-pressed={!gaps} onClick={() => filter(false)}><BookOpen size={15}/>关键问题 {topics.length}</button>
+          <button aria-pressed={gaps} onClick={() => filter(true)}><ScanSearch size={15}/>边界与缺口 {boundaries.length}</button>
+        </div>
+        <div className="topic-list" ref={ref} onScroll={e => scroll.set('index',e.currentTarget.scrollTop)}>
+          {list.map(t => {
+            const lead = t.insights[0]
+            const state = marks[topicKey(t)]?.state
+            return <button className="topic-link" key={t.id} aria-pressed={t === active} onClick={() => choose(t.id)}>
+              <strong>{t.label}{state && state !== 'unconfirmed' && <small className={MASTERY[state].tone}>{MASTERY[state].label}</small>}</strong>
+              <span>{lead?.kind === 'proposal' ? '探索中 · ' : lead?.kind === 'open' ? '待确认 · ' : ''}{lead?.text || '等待公开说明'}</span>
+              <ChevronRight size={15}/>
+            </button>
+          })}
+          {!list.length && <p className="body-copy">{term ? '当前范围没有匹配的知识。' : '记录中暂未指出限制或待确认项。'}</p>}
+        </div>
+      </div>
+      {active && <TopicReader {...props} key={active.id} topic={active}/>}
+    </div> : <Blank icon={Telescope} title="还没有可归纳的结论" hint="只有操作记录时，不把文件或工具当成目标知识。">
+      <button className="btn" onClick={props.details}>查看技术细节</button>
+    </Blank>}
+  </section>
+}

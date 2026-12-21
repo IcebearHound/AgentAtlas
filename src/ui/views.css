@@ -1,5 +1,3 @@
-.map-top{left:21px;right:21px;top:17px;justify-content:space-between;gap:10px;pointer-events:none}
-.map-top>*{pointer-events:auto}
 .switcher{padding:4px;background:var(--panel);display:inline-flex;align-items:center;gap:4px;border-radius:10px}
 .switcher.floating{background:var(--paper)}
 .switcher button,.queue{font-size:13px;gap:6px;padding:8px 13px;border-radius:7px;color:var(--muted)}
@@ -8,9 +6,6 @@
 .switcher button:hover,.queue:hover{background:var(--hover)}
 .queue{background:var(--paper);height:39px;color:var(--copy);border-radius:9px}
 .queue b{font:500 12px var(--mono);color:var(--primary)}
-.map-index{top:71px;left:24px;gap:6px;font-size:11.5px;color:var(--muted)}
-.map-index:hover{color:var(--primary)}
-.map-index.gap-link{left:auto;right:25px}
 .knowledge-map .viewport{background-color:var(--canvas)}
 .concept-node{position:absolute;flex-direction:column;gap:3px;justify-content:center;border-radius:14px}
 .concept-node.center{z-index:2}
@@ -24,9 +19,6 @@
 .concept-node strong{font-size:14px;font-weight:630}
 .concept-node small{font-size:11.5px;color:var(--status)}
 .concept-node.center strong{font-size:16px}
-.legend{bottom:28px;right:24px;gap:14px;font-size:11px;color:var(--muted)}
-.legend span{display:flex;align-items:center;gap:5px}
-.legend i{width:7px;height:7px;border-radius:50%;background:var(--status)}
 .concept-heading,.agent-state{display:flex;align-items:center;gap:12px}
 .concept-heading .node-icon{width:43px;height:43px;border-radius:12px}
 .concept-heading h2{font-size:20px;overflow-wrap:anywhere}
@@ -118,12 +110,11 @@
 .matrix-head .search-box{width:245px;flex:none}
 .matrix-head select{height:39px}
 .matrix-scroll{overflow:auto;border:1px solid var(--line);border-radius:10px;max-height:min(62vh,760px)}
-.matrix-scroll table{width:100%;border-spacing:0;font-size:12px;table-layout:fixed;min-width:calc(268px + var(--sessions)*84px)}
+.matrix-scroll table{width:100%;border-spacing:0;font-size:12px;table-layout:fixed;min-width:calc(164px + var(--sessions)*108px)}
 .matrix-scroll th,.matrix-scroll td{background:var(--paper);padding:6px 4px;border-bottom:1px solid var(--faint);text-align:center}
 .matrix-scroll thead th{background:var(--panel);position:sticky;top:0;z-index:2;height:69px;color:var(--muted);font-weight:500;border-bottom:1px solid var(--line)}
 .matrix-scroll th:first-child{width:164px;position:sticky;left:0;z-index:1;text-align:left;padding-left:16px;border-right:1px solid var(--faint)}
 .matrix-scroll thead th:first-child{z-index:3}
-.matrix-scroll th:nth-child(2){width:104px}
 .matrix-scroll th div{display:flex;align-items:center;gap:7px;color:var(--muted)}
 .matrix-scroll th div span{color:var(--copy);font-weight:550;max-width:113px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .matrix-scroll th button{flex-direction:column;width:100%;height:100%;border-radius:6px;gap:4px;color:var(--copy)}
@@ -133,7 +124,18 @@
 .matrix-scroll td{color:var(--edge);min-width:80px}
 .matrix-scroll tbody tr:hover>*{background:var(--panel)}
 .matrix-scroll tbody tr:last-child>*{border-bottom:0}
-.matrix-scroll .cell{color:var(--status);background:var(--pale);padding:9px;width:100%;border-radius:7px;gap:5px}
+.matrix-scroll .cell{color:var(--status);background:var(--pale);padding:7px;width:100%;border-radius:7px;gap:3px 5px;flex-wrap:wrap}
+.matrix-scroll .cell small{font-size:11.5px;font-weight:450;width:100%;color:var(--muted)}
+.project-findings article{padding:20px 2px;border-bottom:1px solid var(--line);line-height:1.7;overflow-wrap:anywhere}
+.project-findings article>button:first-child{width:100%;justify-content:flex-start;gap:10px;text-align:left;color:var(--muted)}
+.project-findings article>button:first-child strong{font-size:16px;line-height:1.5;white-space:normal;margin-right:auto}
+.project-findings article>button:hover strong{color:var(--deep)}
+.project-findings code{font:12px var(--mono)}
+.project-findings article>div{margin:11px 0;display:flex;gap:8px 16px;color:var(--copy);flex-wrap:wrap}
+.project-findings article b{font-size:13px;color:var(--muted);font-weight:550}
+.project-findings article p{margin:8px 0;color:var(--muted)}
+.project-findings article .text-button{margin-top:5px}
+.project-findings article span{flex:1;min-width:min(300px,100%)}
 .matrix-scroll .cell:hover{box-shadow:inset 0 0 0 1px var(--soft)}
 .matrix-scroll td .badge{margin:0 4px}
 .matrix-scroll+.btn{margin:15px auto 0}

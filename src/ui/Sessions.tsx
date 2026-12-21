@@ -3,6 +3,9 @@ import { Archive, ArrowRight, ArrowUpRight, BookOpen, Check, ChevronLeft, Chevro
 import { demo } from '../core/demo.ts'
 import { PROJECT_LIMIT, projectHandle, type CheckLinks, type Marks, type Segment, type Session } from '../core/types.ts'
 import { buildAtlas } from '../core/tree.ts'
+import { knowledgeMap } from '../core/knowledge.ts'
+import { indexDirections } from '../core/directionFacts.ts'
+import { buildDirections } from '../core/directions.ts'
 import { threadFamilies } from '../core/families.ts'
 import { Blank, Dialog, shortDate, size, STATUS } from './shared.tsx'
 import { panel, request, standalone } from './bridge.ts'
@@ -93,9 +96,30 @@ export function SegmentPicker({ segment, close, jump }: { segment: Segment; clos
   </Dialog>
 }
 
-export interface ProjectPosition { tab: 'overview' | 'family' | 'matrix'; page: number }
+function ProjectKnowledge({ segments, sessions, open }: { segments: (Segment|null)[]; sessions: Session[]; open: (s: Session) => void }) {
+  const maps = useMemo(() => segments.map(segment => segment &&
+    knowledgeMap(buildDirections(indexDirections(segment.entries), segment.session.title))), [segments])
+  return <div className="project-findings">
+    {maps.map((data, i) => {
+      const s = sessions[i]
+      const brief = data?.topics.flatMap(t => t.insights.slice(0,1).map(p => ({ t, p }))).slice(0,2)
+      return <article key={s.id}>
+        <button onClick={() => open(s)}><MessageSquare size={16}/><strong>{s.title}</strong>
+          {s.thread && <code>{s.thread.slice(-8)}</code>}<ArrowUpRight size={16}/></button>
+        {data && data.title !== s.title && <p>{segments[i]?.start ? '最近目标' : '对话目标'} · {data.title}</p>}
+        {brief?.length ? brief.map(({ t, p }) => <div key={t.id}>
+          <b>{t.label} · {p.kind === 'knowledge' ? '发现' : p.kind === 'proposal' ? '探索中' : p.kind === 'open' ? '待确认' : '限制'}</b>
+          <span>{p.text}</span>
+        </div>) : <p>{data ? '本段没有可归纳的公开结论。' : '这段记录暂时无法读取。'}</p>}
+        <button className="text-button" onClick={() => open(s)}>查看这条对话的完整知识边界<ChevronRight size={14}/></button>
+      </article>
+    })}
+  </div>
+}
+
+export interface ProjectPosition { tab: 'overview' | 'family' | 'matrix' | 'knowledge'; page: number }
 export function Project({ sessions, marks, terms, checks, open, close, refresh, position, move }: {
-  sessions: Session[]; marks: Marks; terms: ProjectTerm[]; checks: CheckLinks; open: (s: Session, concept?: string, full?: boolean) => void
+  sessions: Session[]; marks: Marks; terms: ProjectTerm[]; checks: CheckLinks; open: (s: Session, concept?: string, full?: boolean, knowledge?: boolean) => void
   close: () => void; refresh: () => Promise<unknown>; position: ProjectPosition; move: (p: ProjectPosition) => void
 }) {
   const [segments, setSegments] = useState<(Segment | null)[]>([])
@@ -106,7 +130,7 @@ export function Project({ sessions, marks, terms, checks, open, close, refresh, 
   const switchTab = (tab: ProjectPosition['tab']) => move({ page, tab })
   const [selected, select] = useState('')
   const [attempt, retry] = useState(0)
-  const lineage = position.tab === 'family', matrix = position.tab === 'matrix'
+  const lineage = position.tab === 'family', matrix = position.tab === 'matrix', knowledge = position.tab === 'knowledge'
   const groups = useMemo(() => threadFamilies(sessions), [sessions])
   const nested = sessions.length - groups.length
   const current = sessions.slice(page * PROJECT_LIMIT, (page + 1) * PROJECT_LIMIT)
@@ -118,7 +142,8 @@ export function Project({ sessions, marks, terms, checks, open, close, refresh, 
       .then(s => { if (active) setSegments(s) }).catch(e => { if (active) setError(e.message) })
     return () => { active = false }
   }, [key, attempt])
-  const rows = useMemo(() => segments.length && segments.every((s, i) => !s || s.session.id === current[i]?.id)
+  const rows = useMemo(() => segments.length === current.length && segments.every((s, i) => !s ||
+    s.session.id === current[i]?.id && projectHandle(s.session) === projectHandle(current[i]))
     ? segments.map(s => s?.entries.length ? buildAtlas(s.entries, s.session, {}, terms, checks) : null) : [], [segments, key, terms, checks])
   const concepts = new Map<string, { label: string; sessions: number }>()
   for (const a of rows) for (const c of a?.concepts ?? []) {
@@ -137,6 +162,7 @@ export function Project({ sessions, marks, terms, checks, open, close, refresh, 
       </header>
       <div className="switcher project-tabs floating">
         <button className={position.tab === 'overview' ? 'chosen' : ''} onClick={() => switchTab('overview')}><Layers3 />探索概览</button>
+        <button className={knowledge ? 'chosen' : ''} onClick={() => switchTab('knowledge')}><BookOpen />项目知识</button>
         <button className={matrix ? 'chosen' : ''} onClick={() => switchTab('matrix')}><Network />知识对照</button>
         <button className={lineage ? 'chosen' : ''} onClick={() => switchTab('family')}><GitFork />会话关系 · {nested}</button>
       </div>
@@ -157,17 +183,18 @@ export function Project({ sessions, marks, terms, checks, open, close, refresh, 
           })}
         </section>)}</div>
       </> : <>
-      {!matrix && <div className="project-summary">
+      {!matrix && !knowledge && <div className="project-summary">
         <div><span>项目会话</span><b>{sessions.length}</b></div><div><span>本页探索节点</span><b>{count}</b></div>
         <div><span>本页失败节点</span><b>{fails}</b></div><div><span>本页涉及概念</span><b>{concepts.size}</b></div>
       </div>}
       <p className="hint">按更新时间排序。每页至多 {PROJECT_LIMIT} 个会话，每个读取最近 3 MiB 或 4,800 行；打开单个会话可向前翻阅。</p>
-      {!matrix && !!bins.length && <section className="shared-concepts"><h3>概念分布 <small>按涉及的会话数排序</small></h3>
+      {!matrix && !knowledge && !!bins.length && <section className="shared-concepts"><h3>概念分布 <small>按涉及的会话数排序</small></h3>
         <div className="chips">{bins.slice(0, 18).map(([id, c]) =>
           <button key={id} className={selected === id ? 'chosen' : ''} onClick={() => select(id === selected ? '' : id)}>{c.label} · {c.sessions}</button>)}</div>
       </section>}
       {!sessions.length ? <Blank title="当前项目暂无本地会话" hint="切换项目，或重新读取索引。" /> : error ? <Blank title="无法分析项目" hint={error} icon={CircleAlert} /> :
         !rows.length ? <Blank icon={LoaderCircle} title="正在分析本页会话…" /> :
+          knowledge ? <ProjectKnowledge key={key} segments={segments} sessions={current} open={s => open(s,undefined,false,true)}/> :
           matrix ? <ProjectMatrix key={key} rows={rows} sessions={current} marks={marks} open={open} /> :
           <div className="project-rows">{rows.map((a, i) => {
             const s = current[i]

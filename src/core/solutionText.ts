@@ -53,7 +53,7 @@ export function comparisons(text: string) {
   return rows
 }
 
-export const problem = /(?:失败|报错|未达|未通过|异常|阻塞|损失|受限|冲突|超时|过[多高低慢大长]|太[多高低慢大长]|不可|不够|不满足|达不到|行不通|不能|没有收益|不支持|不符合|不足|无法|不一致|遗漏|丢失|瓶颈|代价|风险|下降|破坏|退化|仍然?|仅有|[<>]\s*\d|\b(?:failed|error|blocked|timed? out|slower|too \w+|broke|insufficient|cannot|couldn['’]t|missed|lost|regressed|overhead|stale|unacceptable|exceeded)\b)/i
+export const problem = /(?:失败|报错|未达|未通过|异常|阻塞|损失|受限|冲突|超时|过[多高低慢大长]|太[多高低慢大长]|不可|不够|不满足|达不到|行不通|不能|没有收益|不支持|不符合|不足|无法|不一致|不收敛|震荡|发散|占用高|开销大|偏慢|不稳定|丢包|遗漏|丢失|瓶颈|代价|风险|下降|破坏|退化|仍然?|仅有|[<>]\s*\d|\b(?:failed|error|blocked|timed? out|slower|too \w+|broke|insufficient|cannot|couldn['’]t|missed|lost|regressed|diverged|didn['’]t converge|unstable|overhead|stale|unacceptable|exceeded)\b)/i
 export const proposed = /(?:未尝试|尚未|还未|还没|未验证|未实施|未执行|未测试|待验证|备选|仅(?:为|提出|建议)|暂不|计划尝试|可考虑|可以考虑|未定|待定|未决定|未选定|还没有决定|\b(?:not (?:yet )?(?:tried|tested|implemented|decided)|pending|proposed|untested|considering|undecided)\b)/i
 export const conditional = /^(?:如果|若|假[如设]|假使|是否|能否|应该|比如|例如|举例|举个|示例|示范|请|待|你可以|我会在|等到|等.+后|when |if |should |example|for example|you (?:can|could|should)|would )|(?:通过|成功|达标|完成)后(?:再|才|就|将)|\b(?:might|would|could) (?:use|choose|adopt|switch)\b/i
 export const rejected = /(?:放弃|排除|淘汰|未采用|不采用|不选|舍弃|弃用|不再(?:用|使用|继续|考虑|采用)|没有采用|否决|不予采纳|不可行|行不通|取消这|已回退|已回滚|不适合|\b(?:abandon(?:ed)?|ruled out|discarded|reject(?:ed)?|dropped|reverted|rolled back|not (?:chosen|selected|adopted|viable)|didn['’]t (?:choose|use|work))\b)/i
@@ -61,6 +61,7 @@ export const chosen = /(?:最终(?:决定)?(?:选(?:择|定|用)?|用|采用|保
 const negated = /(?:(?:尚未|未曾|不(?:能|会|要|再|是|打算|准备)?|没有|还没|并未|无需|避免|不能算)(?:被|算作|决定|直接|马上|最终|真正|已)?(?:选择|放弃|排除|选定|采用|选用|回滚|回退)|\b(?:never|not|didn['’]t|don['’]t) (?:yet )?(?:adopt|choose|select|reject|abandon|picked|revert|drop)\b)/i
 export type Resolution = 'adopted' | 'discarded' | 'limited' | 'replaced' | 'planned' | 'reverted'
 export function resolution(text: string, decisionCell = false): Resolution | undefined {
+  if (!decisionCell && /(?:哪(?:条|个|种|些|一条)|为何|为什么|是否|怎么判断|如何|判断.{0,12}是否|what (?:was|to)|which |whether )/i.test(text)) return
   if (conditional.test(text) || negated.test(text) && !/(?:不采用|没有采用)/.test(text)) return
   if (/(?:不会|不建议|不能|尚未|还没|不要|请勿|考虑|打算|准备|计划|建议|是否|能否|避免).{0,8}(?:选择|放弃|采用|选用|已落地)|\b(?:might|should|could|would|will|planning to|do not) (?:choose|adopt|drop|use|reject)\b/i.test(text)) return
   if (/^(?:已|决定|最终)?放弃/.test(text)) return 'discarded'
@@ -100,9 +101,10 @@ export function publicLines(text: string) {
     if (/^如果你(?:指|说|想要)的是.{1,48}?[，,]\s*(?:推荐|建议)/.test(line)) line = line.slice(line.search(/推荐|建议/))
     if (conditional.test(line) || /^(?:我会先查|你要看的是|你的需求是|你希望|可以参考|你需要|上次我把|建议(?:首次|先|打开|点击|从|你)|[{\[])/.test(line)) return []
     return line.replace(/^(在.{1,38}?基础上)[，,]\s*/,'$1')
+      .replace(/^(在(?:这个版本|原方案|现有方案|这一方案)上|on top of (?:this|that))[,，]\s*/i,'$1 ')
       .replace(/^(基于[^，,]{1,32}?)[，,]\s*(?=进一步|改为|改用|增加|加入|优化为|扩展为)/,'$1')
       .replace(/^(building on [^,]{1,36},)\s*(?:we |I )/i,'$1')
-      .replace(/([，,])\s*(?=(?:但|而|之后|后[来续]|接着|于是|最后|再|然后|改|转|另|最终|所以|因此|然而|实际|结果|发现|实测|已|并|先|最初|起初|我|尝试|是?因为|由于|为[了使]|希望|目的是|以便|理由是|避免|无需|放弃|决定|采用|选用|why|but |so |then |instead |we |i |because |which |to |however ))/gi, '\n')
+      .replace(/([，,])\s*(?=(?:但|而|之后|后[来续]|接着|于是|最后|再|然后|改|转|换[成用]|切换到|另|最终|所以|因此|然而|实际|结果|发现|实测|已|并|先|最初|起初|我|尝试|是?因为|由于|为[了使]|希望|目的是|以便|理由是|避免|无需|放弃|决定|采用|选用|why|but |so |then |instead |we |i |because |which |to |however ))/gi, '\n')
       .split(/\n|\s+(?=(?:but|because|so (?:I|we)|then (?:I|we)|instead (?:I|we))\s)/i)
       .map(x => x.trim()).filter(Boolean)
   })
@@ -124,11 +126,33 @@ export interface Attempt {
   base?: string
   tail?: string
   alternative?: string
+  area?: string
+  /** A stated change to an already running implementation, not a passing check. */
+  implemented?: boolean
+  future?: boolean
+  parts?: string[]
 }
-export const clean = (value: string) => value.trim().replace(/^[「“‘「"'\s:：、]+|[」”’"'\s:：，,。;；]+$/g, '').trim()
+export const clean = (value: string) => value.trim().replace(/^[「“‘「"'\s:：、]+|[」”’"'\s:：，,。.；;]+$/g, '').trim()
+
+// An explicit comparison is a list of peers, not a single method called
+// "compare A and B". Metrics, files and changes between versions are not
+// candidates. "Will compare" is distinct from "compared".
+export function compared(line: string) {
+  const zh = line.match(/^(?:我(?:们)?)?(会|将|打算|计划|准备|已(?:经)?|先|分别|先后)?(?:并行|分别|先后)?(?:比较|对比|评估|对照测试|尝试|测试)(了|过)?(?:这[两三四五\d]种(?:方案|做法|方法)[：:])?(.{3,120})$/)
+  const en = line.match(/^(?:(?:we|i) )?(?:(will |plan to )?(?:compare|test|evaluate)|(?:also )?(?:compared|tried|evaluated|benchmarked|tested)) (.{3,120})$/i)
+  if (!zh && !en) return
+  const list = (zh?.[3] || en![2]).replace(/(?:这?[两三四五\d]种(?:方案|做法|方法|路线)|[.])$/, '')
+  const names = list.split(/\s*(?:、|以及|和|与|[，,]|\s+(?:vs\.?|versus|and|against)\s+)\s*/i).map(clean).filter(Boolean)
+  if (names.length < 2 || names.length > 5 || new Set(names).size !== names.length) return
+  if (names.some(n => n.length < 2 || n.length > 32 || !/[\p{L}]/u.test(n) ||
+      /(?:^按你|影响|变化|分别|差异|区别|结果|性能|准确率|复杂度|延迟|开销|日志|时间戳|次数|成本|价格|指标|文件|输入|输出|之前|现在|旧版|新版|代码|历史|对话|页面|耗时|版本|实际|预期|如下|发现|分析|记录|截图|是否|哪[种个]|如何|的[优缺]点|的[好坏]处|[\\/:：]|[.](?:js|ts|py|txt|md|json|css)$|\d\s*(?:秒|倍|ms|%|s\b)|\b(?:versions?|results?|tests?|files?|accuracy|throughput|latency|cost|memory|output|input|before|after|old|new|with|for|was|were|is|in|because|and|to)\b)/i.test(n))) return
+  const planned = zh ? /^(?:会|将|打算|计划|准备)$/.test(zh[1]) || !zh[2] && !zh[1]?.startsWith('已') :
+    !!en?.[1] || /\b(?:compare|test|evaluate)\b/i.test(line)
+  return { names, planned }
+}
 const lead = /^(?:(?:所以|因此|于是|随后|另外|接着|但是|然而|之后|后来|然后|这次|现在|我这边|这一步|接下来|第一步|接下来再|so |instead |then |however )[,，:：\s]*)?(?:(?:我们?|I |we |I['’]ll |we['’]ll )(?:已经|也|再|又|就|还|先后|还会|会|将|准备|打算|正在|决定|have |will |also |am |are )?)?/i
 const head: [Attempt['kind'],RegExp][] = [
-  ['choose', /^(?:最终(?:决定)?(?:选择|采用|选用|选定|保留|使用|方案|用|选)|最后(?:选择|采用|选用)|决定(?:采|选)?用|已(?:经)?(?:采用|选定|选择|选用)|选定|采用了?|选择了?|选用了?|(?:finally |ultimately )?(?:chose|adopted|picked|selected|settled on|went with|decided (?:on|to use)|final choice:))[\s:：]*(.+)/i],
+  ['choose', /^(?:最终(?:决定)?(?:选择|采用|选用|选定|保留|使用|方案|用|选)|最后(?:选择|采用|选用|保留|用)|决定(?:采|选)?用|已(?:经)?(?:采用|选定|选择|选用)|选定|采用了?|选择了?|选用了?|(?:finally |ultimately )?(?:chose|adopted|picked|selected|settled on|went with|decided (?:on|to use)|final choice:))[\s:：]*(.+)/i],
   ['switch', /^(?:(?:再|又|转而|转为|决定|随后|后续|也)?(?:转向|改用|改走|改试|切换到|换成|换用|改为|转而(?:使用|试用|尝试|用)?|改成)|switched to |switching to |moved to |pivoted to |instead (?:use|try) )\s*(.+)/i],
   ['refine', /^(?:(?:进一步|继续)?(?:改进为|细化为|优化为|改良为|扩展为|修正为|改进方案[：:]|改进版[：:])|refined (?:it )?(?:to |with )|extended (?:it )?with )\s*(.+)/i],
   ['try', /^(?:(?:最初|一开始|起初|最早|首先|先|优先|再|之前|曾经|也|又|还|同时)?(?:尝试(?:过|了)?|试过|试了|试用(?:了)?|试着|试(?:一下)?(?!验)|测试了|实验了|评估了|验证了)|(?:最初|一开始|起初|首先|先|原先|原来)(?:采用|使用|用了?|选择了?|走|做了?)|(?:(?:initially|first|also|next|originally) )?(?:tried|tested|evaluated|started with|experimented with|prototyped|try|used) )\s*(.+)/i],
@@ -147,6 +171,9 @@ function phrase(kind: Attempt['kind'], value: string, extra: Partial<Attempt> = 
 export function attempt(line: string): Attempt | undefined {
   if (conditional.test(line)) return
   const lineBody = line.replace(lead, '').trim()
+  // Checking an existing build with a tool is execution evidence. A named
+  // alternative or explicit choice of a testing strategy still counts.
+  if (/^(?:先|再)?(?:用|使用|通过).{1,35}?(?:复查|复核|复验|复测|重跑|重新验证|重新检查|再跑一次)|^(?:using|used?) .{1,60}? to (?:rerun|recheck|retest|re-verify)\b/i.test(lineBody)) return
   if (rationale.test(lineBody) || whyCue.test(lineBody) || findingCue.test(lineBody)) return
   const explicit = lineBody.match(/^尝试(?:方案|路线)\s*[:：]\s*(.+)/)
   if (explicit) return phrase('try',explicit[1])
@@ -154,6 +181,8 @@ export function attempt(line: string): Attempt | undefined {
   if (option) return phrase('offer', option[2], { key: option[1].toUpperCase() })
   const refinement = lineBody.match(/^(?:在(.{1,40}?)基础上|基于(.{1,32}?)(?=进一步|改为|改用|增加|加入|优化为|扩展为)|building on (.{1,36}?),)\s*[,，]?\s*(?:我(?:们)?|继续|进一步|改用|改为|采用|引入|新增|换成|又|再|we |I )*\s*(.+)$/i)
   if (refinement) return phrase('refine', refinement[4], { base: clean(refinement[1] || refinement[2] || refinement[3]).replace(/的$/,'') })
+  const continuation = lineBody.match(/^(?:在此基础上|在这个版本上|在(?:原|这一|现有)方案上|building on (?:this|that)|on top of (?:this|that))[,，\s]*(?:我们?|I |we )?(?:又|再|继续|进一步|还|also )?(.+)$/i)
+  if (continuation) return phrase('refine', continuation[1].replace(/^(?:改用|改为|改成|采用|使用|换成)\s*/, ''))
   const channel = line.match(/(?:^|[，,])\s*以([^，,]{2,40})的形式(?:接入|集成|实现|部署|发布|提供)/)
   if (channel) return { kind: 'describe', title: clean(channel[1]) }
   const placement = line.match(/(?:推荐|建议|可以|先试(?:着)?|先)(?:把|将).{1,38}?(?:放在|放到|嵌入|接入)([^，。]{2,45}?)(?:里|中|内|上)?$/)
@@ -167,4 +196,74 @@ export function attempt(line: string): Attempt | undefined {
       return phrase(kind, title, other ? { alternative: other } : undefined)
     }
   }
+  return implementationAttempt(line)
+}
+
+// Ordinary progress often names the implementation without “试了 / 选择”.
+// Only a change with a concrete object can start a route. Keep list items,
+// check commands and tentative recommendations out of the candidate set.
+function implementationAttempt(line: string): Attempt | undefined {
+  const combined = line.match(/(?:我(?:们)?(?:通过|结合|综合))([^，,]{3,40}?[、和与][^，,]{2,30})[，,]\s*((?:逐条|交叉|逐一|统一|分别)?(?:核对|比对|复核|验证|校验|对照|计算|分析))/)
+  if (combined && !conditional.test(line)) return phrase('implement', combined[2] + combined[1])
+  if (proposed.test(line) || /(?:验证(?:了|过|能|是否)|实测|自测|做了验证|做了测试|跑了|通过后|^已(?:经)?通过|举例|演示|假设|如果|是否|[？?])/.test(line)) return
+  const [first, ...rest] = line.split(/[,，]/)
+  const body = first.replace(/^(?:所以|因此|为此|接下来|这次|现在|然后|并且|并|同时|目前|于是|另外)/, '').trim()
+  const subject = /^(?:我(?:们)?(?:这边)?(?:也|还|又|已经|已|现在|正|先)?(?:会|将|准备|正在|在|打算)?|已(?:经)?|现已|将)/
+  const verb = body.replace(subject, '').trim()
+  if (/^(?:先|已|分别)?(?:比较|对比)(?:了|过|一下)?/.test(verb) && /(?:结果|前后|差异|截图|文件|延迟|耗时|性能|版本|命令|日志|输出|指标)/.test(verb)) return
+  const value = (raw: string, extra: Partial<Attempt> = {}) => {
+    const title = clean(raw)
+    if (title.length < 2 || title.length > 56 || /^(?:它们?|你|我们?|某|之前|另外|这[两几处是些]|本次|全部|所有|对应|一个|一条|上一|如下|已有|同一|图中|上次|相关|更多|两者|后者|前者|原来|[.。]|[\d.]+$)/.test(title) ||
+      /(?:一下|的测试|的用例|测试用例|单元测试|端到端测试|覆盖率|回归测试|看看|配置验证|依次检查|确认一下|这个问题|这两处|做清楚|进行验证|是否|完毕|通过了|已完成|^the same\b|^a test\b|\b(?:the (?:tests?|checks?)|to (?:check|test|verify))\b)/i.test(title)) return
+    return phrase('implement', title, { ...(rest.length ? {tail: rest.join('，')} : {}), ...extra })
+  }
+  const add = verb.match(/^(?:新?加了|新增了?|补上了|加上了|加入了|增加了|引入了?|接通了|实现了|接入了|落地了|集成了|补齐了|补了|启用了|部署了)(.+)$/)
+  if (add) return value(add[1])
+  const feature = body.match(/^([^，,：:]{2,18}?)(?:里|上|中)?(?:也|还|又|刚刚|现已|已经|已)?(?:加了|加入了|增加了|新增了|接入了|引入了|启用了|实现了)([^：:]{2,38})(?:[：:]\s*(.+))?$/)
+  if (feature && !/(?:如果|没有|建议|需要|还没|尚未|已经?有|是否|不|假设|预计|^(?:我|你|只|它|这|刚才|说明|测试|为了|之前|今天|接下来|目前|如果|随后|先|另))/.test(feature[1]))
+    return value(feature[2], { area:feature[1].trim(), implemented:true, tail:feature[3] || rest.join('，') })
+  const organized = verb.match(/^(?:([^，,：:]{1,16}?)侧|([^，,：:]{2,15}?)现在|([^，,：:]{2,15}?)会)?(按[^，,：:]{2,20}?(?:拆成|拆分为|合并为|划分为|聚合为|归为|分成|组织成|展示|重组|排序|归档|生成|拆分|合并|分组|分段).{0,15})$/)
+  if (organized && !/(?:不|未|假设|如果|可能|建议|是否)/.test(body)) {
+    return value(organized[4], { area: (organized[1] || organized[2] || organized[3])?.trim(), future: !!organized[3] })
+  }
+  const separate = verb.match(/^让([^，,]{3,22})(分别|独立|各自)(.{3,25})$/)
+  if (separate && subject.test(body)) {
+    if (/^(?:保留|提供|处理|显示|展示|记录)不同(?:的)?(?:内容|信息|东西|数据)$/.test(separate[3]))
+      return value('分开' + separate[1].trim())
+    return value(separate[2] + separate[3], {area:separate[1].trim()})
+  }
+  const strategy = /^(?:先|直接|改为)?(?:固定|隔离|对比|比较|限制|收窄|拆分|分离|合并|复用|重用|绕开|并行|串行|批量|缓存|预取|压缩|替换|迁移|引入|启用|关闭|禁用|移除|切分|简化|抽取|延迟加载|按.{1,14}(?:分组|分段|分批|聚合|加载|缓存|校验))[^，,]{1,35}$/
+  if (subject.test(body) && strategy.test(verb)) {
+    const parts = rest.filter(s => strategy.test(s)).slice(0,3)
+    return value(verb, { parts })
+  }
+  const build = verb.match(/^(?:直接)?(?:采用|使用|用|通过|引入|加入|实现|接入|集成|新增|增加|改造|重构)(.{2,48}?)(?:来(?:实现|处理|解决|减少|降低)|检查|来验证)?$/)
+  if (build && subject.test(body) && !/(?:截图|打包后的|对话里|这条对话|本机真实|这次对话|示例会话|读了|测了|^用例|^于)/.test(build[1])) {
+    return value(build[1], { implemented: /^已(?:经)?(?:采用|使用|用)/.test(verb) })
+  }
+  const change = verb.match(/^(?:把|将)(.{1,32}?)(?:改成|改为|换成|替换为|转换为|拆成|拆为|做成|接入到?|放进|放到|移到|迁移到|切换为|存为|统一到)了?(.{2,55})$/)
+  if (change) {
+    const area = clean(change[1].replace(/(?:单独|分别|统一|直接|都)$/, ''))
+    if (/^(?:它|这|你|上次|自己|两个|已有|对应|刚才|我)/.test(area)) {
+      if (/(?:放进|移到|放到)/.test(verb) && /[→>]/.test(change[2])) return value(change[2])
+      return
+    }
+    if (/^(?:\d+\.)+\d+$/.test(change[2].trim())) return value(verb)
+    const split = /拆[成为]/.test(verb) ? change[2].split(/、|以及|和/).filter(Boolean) : []
+    return split.length >= 2 && split.length <= 5 ? value('拆分' + area, { parts: split }) :
+      value(change[2], { area })
+  }
+  const direction = verb.match(/^按.{1,12}?(?:改成|改为|换成|实现)(.{2,51})$/)
+  if (direction && subject.test(body)) return value(direction[1])
+  const design = body.match(/^([^，,：:]{2,23}?)(将会|会|将|已经|已|改为|改成)(移到|移至|放在|放到|保存到|迁移到|拆分为|切换到|改用|改成|改为|按|基于|使用|采用|恢复|保留|合并|分开|复用|缓存|独立|分批|分段|分组|实时|自动加载)([^，,]{2,40})$/)
+  if (design && !/^(?:我|你|现在|之后|如果|选择|这样|这里|还|这|以上|上次|目前|只有|旧|一旦|打开|当|它|点击|可以|应该|后续)/.test(body) &&
+      !/(?:并未|可能|没有|不会|也许|不再|无法|暂不|可以|是否|需要|建议|不一定|假设|一旦|[不未否]$)/.test(design[1])) {
+    return value(design[3]+design[4],{area:design[1],future:/会|将/.test(design[2]),implemented:/^已/.test(design[2])})
+  }
+  const inUse = body.match(/^([^：:,，]{2,24}?)(?:现在|现已|已(?:经)?|默认|实际)(?:直接)?(?:采用|使用|改用|切换到|改成|改为|开启|启用|打开|改走|基于|依靠|集成|读取)了?(.{2,48})$/)
+  if (inUse && !/^(?:我|你|按|如果|只有|建议|预计|等|点击|可以|应该|后续)/.test(body)) return value(inUse[2], { area: inUse[1], implemented: !body.includes('默认') })
+  const done = body.match(/^([^：:,，]{2,30}?)(?:已(?:经)?|现已)(?:接通|打通|上线|落地|生效|可用|部署完成|集成完成|发布)$/)
+  if (done && !/^(?:这|你|我|它|两|这里|配置|变更|本地|现在)/.test(done[1])) return value(done[1], { implemented: true })
+  const english = first.match(/^(?:(?:so |now |then )?(?:i|we)(?:['’](?:m|re|ve|ll)| (?:have|am|are|will|also))? )(?:(?:now |also )?(?:using|use|add(?:ed|ing)?|introduc(?:ed|ing)|implement(?:ed|ing)?|integrat(?:ed|ing)|migrat(?:ed|ing) to|switch(?:ed|ing) to)) (.+)$/i)
+  if (english) return value(english[1])
 }

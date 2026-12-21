@@ -1,6 +1,6 @@
 import { base, brief } from './types.ts'
 import type { DirectionFact, Statement, Verdict, Work, Reference } from './directionFacts.ts'
-import { alternatives, anchors, clarification, concise, effect, followUp, futureCue, milestone, objective,
+import { alternatives, anchors, clarification, concise, effect, futureCue, milestone, minorRevision, nudge, objective,
   pickedOption, problemCue, prose, readStatement, remaining, sentences, transition } from './directionText.ts'
 
 export type Tone = 'active' | 'good' | 'issue' | 'muted' | 'pending'
@@ -47,6 +47,7 @@ export interface Direction {
 }
 export interface DirectionMap {
   goals: Direction[]
+  prompts: { goal: string; prompt: Statement }[]
   current?: Direction
   top: string
   landmarks: number
@@ -328,6 +329,7 @@ function finish(path: Approach, goal: Direction) {
 
 export function buildDirections(facts: DirectionFact[], title: string): DirectionMap {
   const goals: Direction[] = []
+  const prompts: DirectionMap['prompts'] = []
   let active: Direction | undefined
   function start(s?: Statement) {
     const id = s?.id || 'earlier'
@@ -342,18 +344,28 @@ export function buildDirections(facts: DirectionFact[], title: string): Directio
     const s = { ...fact, order }
     if (s.type === 'request') {
       const text = prose(s.text)
-      if (!text) continue
+      const keep = (goal: Direction) => prompts.push({ goal: goal.id, prompt: s })
+      if (!text || nudge(text)) {
+        active ??= start()
+        keep(active)
+        active.ended = undefined
+        continue
+      }
       if (active && chooseOption(active, text)) {
+        keep(active)
         active.facts.push({ ...s, type: 'choice' })
         declare(active, { ...s, type: 'choice' })
         active.ended = undefined
         continue
       }
-      if (active && followUp.test(text)) {
+      if (active && (active.request?.text === s.text || minorRevision(text, active.title + ' ' + (active.request?.text || '')))) {
+        keep(active)
+        if (active.request?.text !== s.text) active.facts.push({ ...s, refinement: true })
         active.ended = undefined
         continue
       }
       if (active && clarification.test(text)) {
+        keep(active)
         active.facts.push(s)
         const path = route(s.id, 'clarify', objective(text, title))
         path.origin = s
@@ -363,13 +375,14 @@ export function buildDirections(facts: DirectionFact[], title: string): Directio
         active.paths.push(path)
         continue
       }
-      if (active?.request?.text === s.text && !active.ended && !active.paths.at(-1)?.steps.length) continue
       active = start(s)
+      keep(active)
       continue
     }
     if (!active && s.type === 'end') continue
     active ??= start()
     if ('text' in s) {
+      if (s.type === 'choice') prompts.push({ goal: active.id, prompt: s })
       const g = s.type === 'progress' || s.type === 'answer' ? owner(goals, s, active) : active
       g.facts.push(s)
       declare(g, s)
@@ -406,7 +419,7 @@ export function buildDirections(facts: DirectionFact[], title: string): Directio
       g.current && later && recent.label !== '你的选择' && last.tone !== 'issue' && !futureCue.test(recent.text)
         ? recent : last.result || recent
   }
-  return { goals, current: active, top: goals[0]?.title || title, landmarks }
+  return { goals, prompts, current: active, top: goals.find(g => g.request)?.title || title, landmarks }
 }
 
 /** Keep one line of evidence out of the compact map until it is opened. */

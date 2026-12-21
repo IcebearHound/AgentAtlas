@@ -16,6 +16,9 @@ function connect() {
     app.onhostcontextchanged = ctx => theme(ctx.theme)
     connection = app.connect(undefined, { timeout: 12000 }).then(() => {
       theme(app.getHostContext()?.theme)
+      const caps = app.getHostCapabilities()
+      document.documentElement.dataset.draftMode = caps?.experimental?.['openai/message'] && caps.message?.text ? 'draft' :
+        caps?.updateModelContext?.text ? 'attach' : 'copy'
       return app
     }).catch(async () => {
       await app.close().catch(() => {})
@@ -57,4 +60,31 @@ export async function download(name: string, content: string) {
     { type: 'resource', resource: { uri: 'file:///' + name, mimeType, text: content } },
   ] })
   return !result.isError
+}
+
+// Plain ui/message sends immediately. Require the advertised draft extension;
+// "new" is a separate conversation, never a side chat.
+export async function draft(text: string, target: 'active' | 'side' | 'new') {
+  const app = await connect()
+  const caps = app.getHostCapabilities()
+  const fragment = { type: 'text' as const, text, _meta: { 'openai/title': 'AgentAtlas 选段' } }
+  if (caps?.experimental?.['openai/message'] && caps.message?.text) {
+    const params = {
+      role: 'user' as const,
+      content: [target === 'side' ? { type: 'text' as const, text } : fragment],
+      _meta: { 'openai/message': { target: target === 'new' ? 'new' : 'active', send: false } },
+    }
+    const result = await app.sendMessage(params, { timeout: 8000 })
+    if (result.isError) throw new Error('面板未接受草稿')
+    return true
+  }
+  if (target === 'active' && caps?.updateModelContext?.text) {
+    // Preserve only the host's active attachments. Never replay removed ones.
+    const context = app.getHostContext()?.['openai/modelContext'] as Parameters<App['updateModelContext']>[0] | undefined
+    await app.updateModelContext({
+      content: [...(context?.content || []), fragment], structuredContent: context?.structuredContent,
+    }, { timeout: 8000 })
+    return true
+  }
+  return false
 }

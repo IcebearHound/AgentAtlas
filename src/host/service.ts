@@ -3,7 +3,7 @@ import { Library, codexHome, readPart } from './catalog.ts'
 import { attachReview } from './routeReview.ts'
 import { WindowReader, type Position } from '../core/segments.ts'
 import { readDirectionPage } from '../core/directionFacts.ts'
-import { PROJECT_LIMIT, PROJECT_WINDOW, versionOf, type Request, type Response, type Segment } from '../core/types.ts'
+import { PROJECT_LIMIT, PROJECT_WINDOW, projectHandle, versionOf, type Request, type Response, type Segment } from '../core/types.ts'
 
 /** Only accepts handles returned by the catalog. No client-supplied filesystem paths. */
 export class Observer {
@@ -28,6 +28,8 @@ export class Observer {
         return this.segment(input.id, input.start != null ? { from: input.start } : input.end, input.version)
       case 'project': {
         if (!Array.isArray(input.ids) || !input.ids.length || input.ids.length > PROJECT_LIMIT) throw new Error('无效的项目范围')
+        const scopes = new Set(input.ids.map(id => this.library.map.get(id)?.session).flatMap(s => s ? [projectHandle(s)] : []))
+        if (scopes.size > 1) throw new Error('项目对照仅限同一个工作目录下的对话。')
         const pages = []
         for (const id of input.ids) {
           pages.push(await this.segment(id, undefined, undefined, PROJECT_WINDOW).catch(() => null))

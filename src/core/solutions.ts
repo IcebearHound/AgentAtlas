@@ -2,7 +2,7 @@ import { brief } from './types.ts'
 import type { Reference, Statement, Verdict, Work } from './directionFacts.ts'
 import type { Direction } from './directions.ts'
 import { pickedOption, prose, sentences } from './directionText.ts'
-import { attempt, clean, comparisons, conditional, decisionCue, discardName, findingCue, motive, observed, problem, proposed,
+import { attempt, clean, compared, comparisons, conditional, decisionCue, discardName, findingCue, motive, observed, problem, proposed,
   publicLines, rationale, resolution, whyCue, type Attempt, type Comparison, type Resolution } from './solutionText.ts'
 
 export type Basis = 'agent' | 'user' | 'record' | 'inferred' | 'example'
@@ -180,7 +180,6 @@ function changed(routes: Solution[], current: Solution | undefined, work: Work) 
   if (!work.edits) return current
   const changes = work.changes.map(c => proof(c, c.text, 'record'))
   const delta = changes[0]
-  const symbols = work.symbols.slice(0, 2).join('、')
   let node = current
   const revise = current?.state === 'failed' && current.origin.basis === 'record' && delta && !current.evidence.some(p => p.text === delta.text)
   const rollback = current?.state === 'reverted'
@@ -195,7 +194,7 @@ function changed(routes: Solution[], current: Solution | undefined, work: Work) 
   }
   if (!node || isStopped(node)) return current
   for (const change of changes) remember(node, change)
-  if (symbols) remember(node, proof(work, '新增定义：' + symbols, 'record'))
+  for (const c of (work.definitions || []).slice(0, 3)) remember(node, proof(c, c.text, 'record'))
   if (['passed','failed'].includes(node.state)) node.state = 'retest'
   if (node.state === 'planned' && work.written) node.state = 'tried'
   return node
@@ -227,9 +226,11 @@ export function buildSolutions(task: Direction): SolutionTree {
   const failures = new Map<string, Proof>()
   let current: Solution | undefined, correction: Proof | undefined, intent: Proof | undefined
   let comparing = false
+  let peers: Solution[] = []
   const structured = new Set<Solution>()
 
   function choose(node: Solution, line: string, s: Statement, user = false) {
+    peers = []
     if (!user && /最终|最后|finally|ultimately|settled on/i.test(line)) {
       for (const other of routes) if (other !== node && isAdopted(other) && other.area === node.area && other.parent === node.parent && !line.includes(other.title)) {
         resolve(other, 'replaced', proof(s, '后续决定：' + line, 'inferred'))
@@ -241,14 +242,19 @@ export function buildSolutions(task: Direction): SolutionTree {
   }
 
   function begin(a: Attempt, line: string, s: Statement) {
+    peers = []
     const prior = current
     // Suffix matching is useful in recaps, never for a newly tried variant:
     // e.g. "shared cache" and "cache" must be allowed to compete.
-    const existing = (a.key && lookup(routes, a.key)) || (a.kind === 'choose' ? match(routes, a.title) : lookup(routes, a.title))
+    const candidates = a.area ? routes.filter(r => r.area === a.area || !r.area) : routes
+    const existing = (a.key && lookup(candidates, a.key)) || (a.kind === 'choose' ? match(candidates, a.title) : lookup(candidates, a.title))
     const parent = a.base && !/^(?:此|这个|它|其|原方案|上述方案)$/.test(a.base) ? lookup(routes, a.base) : prior
     if (a.kind === 'choose' && !existing && /^(?:方案|路线|选项|option|approach)?\s*(?:[A-Z]\d*|\d+|[一二三四五六七八九十])$/i.test(a.title)) return
-    const plan = a.kind === 'offer' || a.kind === 'describe' || s.type === 'plan' || /^(?:(?:所以|因此|于是)?我(?:们)?(?:会|打算|计划)|we will|i will|I['’]ll)/i.test(line)
+    const plan = a.kind === 'offer' || a.kind === 'describe' || s.type === 'plan' || !!a.future ||
+      a.kind === 'implement' && !a.implemented && /默认/.test(line) && /我(?:们)?(?:会|将|计划)/.test(s.text) ||
+      /^(?:(?:这次|所以|因此|于是|接下来|现在|同时|并)?我(?:们)?(?:还|也|接下来)?(?:会|将|打算|计划|准备)|(?:we|i)(?: will|['’]ll))/i.test(line)
     const node = existing || create(routes, a.title, proof(s, line), plan ? 'planned' : 'tried', a.key)
+    node.area ??= a.area
     if (!plan && !a.key) {
       comparing = false
       if (node.state === 'planned') node.state = 'tried'
@@ -276,11 +282,17 @@ export function buildSolutions(task: Direction): SolutionTree {
     correction = undefined
     if (intent) { why(node, intent); intent = undefined }
     if (a.kind === 'choose' && !plan) choose(node, line, s)
+    if (a.implemented && !plan && !isStopped(node) && !isAdopted(node)) resolve(node, 'confirmed', proof(s, line))
+    for (const title of a.parts || []) {
+      if (routes.some(r => r.parent === node.id && r.title === title)) continue
+      const part = create(routes, title, proof(s, line), plan ? 'planned' : 'tried')
+      attach(routes, part, node)
+    }
     current = node
     if (a.tail) explain(a.tail, s)
   }
 
-  function explain(line: string, s: Statement) {
+  function explain(line: string, s: Statement, addressed = false) {
     if (!line || conditional.test(line)) return
     const whyStatement = line.match(whyCue)?.[1]
     const finding = line.match(findingCue)?.[1]
@@ -322,15 +334,15 @@ export function buildSolutions(task: Direction): SolutionTree {
     }
     if (decision) { resolve(node, state || node.state, proof(s, decision)); return }
     if (proposed.test(line)) { remember(node, proof(s, line)); return }
-    if (success.test(line) && !isStopped(node) && !comparing && !structured.has(node)) {
+    if (success.test(line) && !isStopped(node) && !comparing && !structured.has(node) && !isAdopted(node)) {
       resolve(node, 'confirmed', proof(s, line))
       return
     }
     if (observed.test(line) || /^(?:但|结果|发现|实际|并用.{1,30}验证了|已经用.{1,30}验证了|however |but )/i.test(line) ||
       problem.test(line) && (!/失败/.test(line) || /(?:^|[， ])失败|(?:测试|校验|编译|构建|尝试|实验|重连|验证|部署|安装|检查|请求|运行|连接|结果|操作)失败|失败(?:了|率|原因|在|$)/.test(line))) {
       const p = proof(s, line)
-      const near = node.origin.source.id === s.id || /实测|能正常|可以正常|^(?:但|结果|发现|实际|因为|由于|然而|基准|检查|验证|延迟|耗时|召回率|优化后|however |but |found |tested )/i.test(line)
-      if (!isStopped(node) && !structured.has(node)) found(node, p, !node.finding || near && (problem.test(line) || /\d/.test(line) || node.finding.basis === 'record'))
+      const near = addressed || node.origin.source.id === s.id || /实测|能正常|可以正常|^(?:但|结果|发现|实际|因为|由于|然而|基准|检查|验证|延迟|耗时|召回率|优化后|however |but |found |tested )/i.test(line)
+      if (!isStopped(node) && !structured.has(node) && near) found(node, p, !node.finding || problem.test(line) || /\d/.test(line) || node.finding.basis === 'record')
       else remember(node, p)
     }
   }
@@ -344,7 +356,7 @@ export function buildSolutions(task: Direction): SolutionTree {
       if (current && !comparing) assess(current, s, failures)
       continue
     }
-    if (s.type === 'request') { correction = proof(s, prose(s.text), 'user'); continue }
+    if (s.type === 'request') { if (!s.refinement) correction = proof(s, prose(s.text), 'user'); continue }
     if (s.type === 'choice') {
       const answer = s.text.replace(/^用户选择：/, '').replace(/（推荐）$/, '')
       const selected = lookup(routes, pickedOption(s.text) || answer)
@@ -367,8 +379,19 @@ export function buildSolutions(task: Direction): SolutionTree {
     }
     if (/[？?]/.test(s.text) && /\n\s*[-•]\s/.test(s.text)) continue
     const lines = publicLines(s.text)
-    if (s.type === 'plan' && !lines.some(l => /^(?:方案|路线|备选|approach|option)/i.test(l))) continue
+    if (s.type === 'plan' && !lines.some(l => /^(?:方案|路线|备选|approach|option|尝试|改用|试用|引入|使用|采用|实现|try |use |implement )/i.test(l))) continue
     for (const [i, line] of lines.entries()) {
+      const group = compared(line)
+      if (group) {
+        peers = group.names.map(title => {
+          const node = lookup(routes,title) || create(routes,title,proof(s,line),group.planned || s.type==='plan' ? 'planned':'tried')
+          if (intent) why(node,intent)
+          return node
+        })
+        comparing = true
+        current = intent = undefined
+        continue
+      }
       const clarified = line.match(/^(?:你(?:指|要|说)的是|你的意思是|you mean)\s*([^，,]+)/i)?.[1]
       if (correction && clarified) { correction = proof(s, clarified); continue }
       const key = pickedOption(line)
@@ -385,8 +408,48 @@ export function buildSolutions(task: Direction): SolutionTree {
       const ref = line.match(focusKey)?.[1]
       if (ref && lookup(routes, ref) && !line.match(/^[^，,]+[：:]/)) current = lookup(routes, ref)
       let a = attempt(line)
+      if (!a && comparing && peers.length) {
+        // Resolve each explicitly named finding before interpreting later
+        // checks. An unattributed test cannot validate the last item listed.
+        const subject = (text:string) => peers.find(n=>text.toLowerCase().startsWith(n.title.toLowerCase())) ||
+          (peers.length===2 ? /^(?:前者|the former\b)/i.test(text) ? peers[0] :
+            /^(?:后者|the latter\b)/i.test(text) ? peers[1] : undefined : undefined)
+        if (subject(line)) {
+          let point = ''
+          for (const clause of line.split(/[，,]\s*/)) {
+            const node = subject(clause)
+            if (node && point) { explain(point,s,true); point='' }
+            if (node) current = node
+            point += (point ? '，' : '') + clause
+          }
+          explain(point,s,true)
+          continue
+        }
+      }
       const previous = lines[i - 1]
       const following = lines[i + 1]
+      if (a?.kind === 'switch' && previous && !intent &&
+          (problem.test(previous) || /占用高|开销大|太贵|偏慢|很慢|过重|未达标|丢包|不稳定|只有|偏高/.test(previous))) {
+        const trigger = proof(s,stripWhy(previous))
+        if (current && !isStopped(current) && !structured.has(current)) found(current,trigger)
+        intent = trigger
+      }
+      if (a?.kind === 'implement' && previous && !intent && (problem.test(previous) || /慢|延迟|缺少|耗时|瓶颈/.test(previous))) {
+        intent = proof(s, previous, 'inferred')
+      }
+      // An explicitly staged strategy (“先…，打开后再…，监听时…”) has
+      // components. A mere sequence of later tool calls does not.
+      const stages = line.match(/^(?:所以|因此|于是)?我(?:们)?(?:会|将|已经)?(先[^，,]{3,38})[，,](.{1,14}?(?:后再|时再|时只|时按|后按).{2,56})$/)
+      if (stages && !/(?:检查|查看|验证|测试|命令|确认|脚本|运行|跑一遍)/.test(stages[1])) {
+        const parts = stages[2].split(/[,，]/).filter(x => x.length > 2 && x.length <= 42)
+        a = { kind: 'implement', title: stages[1], parts }
+        if (previous && /^(?:所以|因此|于是)/.test(line)) {
+          intent = proof(s, i > 1 && /^这/.test(previous) ? lines[i-2] + '。' + previous : previous)
+        }
+      }
+      if (!a && current?.origin.source.id === s.id && /^(?:它|这一层|这个方案|该方法)(?:会|还会|可以|能|将)(?:按|把|区分|使用|保留|只|先|基于|通过)/.test(line)) {
+        a = { kind: 'refine', title: line.replace(/^(?:它|这一层|这个方案|该方法)(?:会|还会|可以|能|将)/, '').split(/[，,]/)[0] }
+      }
       if (!a && previous && /^(?:所以|因此|于是)/.test(line) && !correction) {
         const tactic = line.match(/^(?:所以|因此|于是)(?:我们?)?(?:会|将|决定)?((?:先.{2,35}?[，,].{0,8}再|通过|采用|用|引入|把.{1,16}改成|将.{1,16}改为).{2,48})/)
         if (tactic) {
@@ -421,6 +484,10 @@ export function buildSolutions(task: Direction): SolutionTree {
         intent = proof(s, stripWhy(line))
         continue
       }
+      if (current && current.origin.source.id === s.id && /^(?:重点是|目的是|要点是|为的是|是为了|in order to |so (?:that )?(?:we|i) can )/i.test(line)) {
+        why(current,proof(s,line))
+        continue
+      }
       if (correction) continue
       explain(line, s)
     }
@@ -429,6 +496,8 @@ export function buildSolutions(task: Direction): SolutionTree {
       comparing = !current
     }
   }
+  // A list of newly declared helpers, unlike an actual before/after delta,
+  // belongs to the execution evidence and cannot stand in for a strategy.
   const adopted = routes.filter(isAdopted)
   const focus = adopted.at(-1) || routes.findLast(s => s.state === 'selected') || routes.findLast(s => !isStopped(s) && s.state !== 'planned') || routes.at(-1)
   return { task, routes, adopted, focus }

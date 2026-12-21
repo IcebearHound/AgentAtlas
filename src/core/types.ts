@@ -21,11 +21,15 @@ export interface Entry {
   text?: string
   /** A reply to a structured question is a decision inside a task, not a new objective. */
   choice?: boolean
+  /** An attachment marker is enough for navigation. Never load a media URL. */
+  images?: number
   command?: string
   /** Command working directory when explicitly recorded; not inferred from the project. */
   cwd?: string
-  /** For a shell sequence, only the last plain check can be tied to the exit code. */
+  /** Only a terminal check or one whose result is explicitly returned. */
   checkTarget?: string
+  /** Full invocation, including setup, minus a verified log-display wrapper. */
+  checkInvocation?: string
   output?: string
   diff?: string
   /** A turn-wide snapshot is not an additional file write. */

@@ -41,11 +41,13 @@ export function userText(raw: string) {
     try {
       const replies = JSON.parse(data)
       if (!Array.isArray(replies)) return ''
-      const answers = replies.map(r => typeof r?.answer === 'string' ? clean(r.answer, 800) : '').filter(Boolean)
+      const answers = replies.map(r => typeof r?.answer === 'string' ? clean(r.answer, r.answer.length) : '').filter(Boolean)
       return answers.length ? '用户选择：' + answers.join('；') : ''
     } catch { return '' }
   }
-  return clean(body.replace(/<image\s+name=[^>]*>(?:\s*<\/image>)?|<\/image>/gi, ''), 5000)
+  // Keep the original prompt in its bounded evidence window. The all-history
+  // index stores a prefix, with an explicit on-demand link to the full text.
+  return clean(body.replace(/<image\s+name=[^>]*>(?:\s*<\/image>)?|<\/image>/gi, ''), body.length)
 }
 export function headline(text: string) {
   const line = text.split(/\n/).find(l => l.trim() && !/^```/.test(l.trim())) ?? text

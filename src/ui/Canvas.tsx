@@ -5,6 +5,7 @@ export interface Point { x: number; y: number }
 export interface Box extends Point { id: string; w: number; h: number; color: string }
 export interface Bounds { width: number; height: number }
 type Camera = Point & { z: number }
+export type ViewMemory = Map<string, { manual: Camera | null; offsets: Record<string, Point> }>
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 export function useBounds() {
@@ -35,8 +36,9 @@ interface CanvasProps {
   children: (items: Box[], z: number, visible: (item: Box) => boolean) => ReactNode
   minimap?: boolean; top?: number; bottom?: number; className?: string; onCanvasClick?: () => void
   gutter?: number; fitAll?: boolean
+  memory?: ViewMemory
 }
-export function Canvas({ size, items, focus, identity, children, minimap = true, top = 52, bottom = 65, gutter = 62, fitAll = false, className = '', onCanvasClick }: CanvasProps) {
+export function Canvas({ size, items, focus, identity, children, minimap = true, top = 52, bottom = 65, gutter = 62, fitAll = false, className = '', onCanvasClick, memory }: CanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const [manual, setManual] = useState<Camera | null>(null)
   const [mouse, setMouse] = useState<'pan' | 'select'>('select')
@@ -75,10 +77,19 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
       setManual({ x: width / 2 - z * target.x, y: height / 2 - z * target.y, z })
     }
   }
+  const snapshot = useRef({ manual, offsets })
   useLayoutEffect(() => {
-    setManual(null)
-    move({})
-  }, [identity])
+    const previous = memory?.get(identity)
+    setManual(previous?.manual ?? null)
+    move(previous?.offsets ?? {})
+    return () => {
+      if (!memory) return
+      memory.delete(identity)
+      memory.set(identity, snapshot.current)
+      if (memory.size > 50) memory.delete(memory.keys().next().value!)
+    }
+  }, [identity, memory])
+  useLayoutEffect(() => { snapshot.current = { manual, offsets } }, [manual, offsets])
   useLayoutEffect(() => {
     if (!manual || !focus) return
     const t = itemsWithOffset.find(b => b.id === focus)
@@ -119,6 +130,11 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
   }
   const begin = (e: PE<HTMLDivElement>) => {
     if (e.button > 1) return
+    if (mouse === 'select' && !space.current && e.button === 0 && e.pointerType === 'mouse' &&
+        (e.target as Element).closest('strong,small,p,code,time,[data-select-text]')) {
+      suppress.current = false
+      return
+    }
     const point = xy(e)
     keys.current.set(e.pointerId, point)
     if (keys.current.size === 2) {

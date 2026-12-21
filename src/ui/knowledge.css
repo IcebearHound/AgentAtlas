@@ -1,0 +1,55 @@
+/* Header, bounded canvas and legend occupy separate tracks, even while zooming. */
+.knowledge-map{display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--paper)}
+.knowledge-head,.knowledge-stats,.knowledge-back,.knowledge-stats button,.knowledge-key,.knowledge-key span{display:flex;align-items:center}
+.knowledge-head{gap:8px;padding:8px 14px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.knowledge-head .switcher{padding:3px;border-radius:8px;background:var(--panel);gap:2px}
+.knowledge-head .switcher button{height:30px;gap:6px;padding:5px 11px;color:var(--muted);font-size:13px}
+.knowledge-head .switcher .chosen{background:var(--paper);box-shadow:0 0 0 1px var(--line),var(--shadow-node);color:var(--deep)}
+.knowledge-back{height:31px;padding:0 8px;color:var(--copy);font-size:13px;gap:5px;border-radius:7px}
+.knowledge-back:not(:disabled):hover,.knowledge-stats button:hover{background:var(--hover);color:var(--primary)}
+.knowledge-stats{gap:4px;margin-left:auto}
+.knowledge-stats button{position:static;gap:6px;font-size:13px;line-height:1.4;padding:5px 9px;height:32px;border-radius:7px;color:var(--copy)}
+.knowledge-stats button svg{color:var(--muted)}
+.knowledge-stats button b{color:var(--primary);font:550 12px/1 var(--font);font-variant-numeric:tabular-nums}
+.knowledge-field{min-height:0;position:relative}
+.knowledge-map .canvas-toolbar{transform:none;top:calc(100% + 5px);bottom:auto;left:13px;box-shadow:none;border:0;background:var(--panel)}
+.knowledge-key{gap:16px;padding:8px 18px 8px 324px;min-height:49px;flex-wrap:wrap;justify-content:flex-end;
+  font-size:12px;color:var(--copy);border-top:1px solid var(--line);row-gap:4px}
+.knowledge-key span{gap:5px}
+.knowledge-key svg{color:var(--status);stroke-width:2.1}
+@container (max-width:795px){
+  .knowledge-head{padding:7px 11px;gap:6px}
+  .knowledge-back span{display:none}
+  .knowledge-head .switcher button{font-size:12.5px;padding-inline:9px}
+  .knowledge-stats{gap:2px}
+  .knowledge-stats button{font-size:12px;gap:5px;padding:4px 6px}
+}
+@container (max-width:705px){
+  .knowledge-map .canvas-toolbar{left:50%;top:calc(100% + 3px);transform:translateX(-50%);background:transparent;white-space:nowrap}
+  .knowledge-key{gap:6px 14px;padding:44px 10px 10px;justify-content:center}
+}
+@container (max-width:610px){
+  .knowledge-head{gap:3px 5px;padding:6px 10px 4px}
+  .knowledge-head .switcher{margin-inline:auto}
+  .knowledge-back span{display:inline}
+  .knowledge-stats{width:100%;justify-content:space-between}
+  .knowledge-stats button{padding:3px 5px;height:29px}
+  .knowledge-stats button svg{width:14px}
+}
+@container (max-width:440px){
+  .knowledge-key{font-size:11.5px;padding:42px 5px 8px;gap:5px 9px}
+  .knowledge-key span{gap:4px}
+  .knowledge-key svg{width:12px}
+  .knowledge-stats button{gap:4px;padding:3px 4px}
+}
+@container (max-width:380px){
+  .knowledge-key{gap:4px 12px}
+  .knowledge-key span{min-width:38%;justify-content:center}
+  .knowledge-head{padding-inline:7px}
+  .knowledge-stats button svg{display:none}
+  .knowledge-stats button{font-size:11.5px;gap:3px}
+  .knowledge-stats button b{font-size:11px}
+  .knowledge-back{padding:0 5px}
+  .knowledge-head .switcher button{padding-inline:7px}
+}
+@media(min-width:901px){.inspect-top .back-concept{display:none}}
