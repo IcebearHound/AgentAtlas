@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, copyFile, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -46,6 +47,15 @@ try {
   await archive('portable', zipFiles, { 'README.md': 'docs/quickstart.md', 'evidence.md': 'docs/evidence.md' })
   await archive('codex', panelFiles, { 'README.md': 'docs/codex.md' })
   await copyFile('dist/AgentAtlas.html', join(release, name + '.html'))
+  for (const [kind, file] of [['codex','agentatlas-mcp'], ['portable','server']]) {
+    await copyFile('dist/' + file + '.cjs', join(release, name + '-' + kind + '.cjs'))
+  }
+  const assets = await Promise.all(['-codex.cjs', '-portable.cjs', '.vsix'].map(async suffix => {
+    const file = name + suffix
+    const data = await readFile(join(release, file))
+    return { name: file, size: data.length, digest: 'sha256:' + createHash('sha256').update(data).digest('hex') }
+  }))
+  await writeFile(join(release, 'agentatlas-latest.json'), JSON.stringify({ version: pkg.version, assets }, null, 2))
   console.log('Offline: ' + name + '.html')
 } finally {
   await rm(stage,{recursive:true,force:true})

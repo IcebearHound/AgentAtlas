@@ -8,7 +8,7 @@ import { isAction, type Action, type Branch, type EvidenceLevel, type Mastery, t
 
 export type View = 'directions' | 'tree' | 'knowledge' | 'messages' | 'journal'
 export type Detail = 'overview' | 'evidence' | 'diff'
-export type DialogType = 'switch' | 'settings' | 'relation' | 'revisit' | 'compare' | 'search' | 'export' | 'terms' | 'checks' | 'failures' | 'seek' | 'note' | null
+export type DialogType = 'switch' | 'guide' | 'settings' | 'relation' | 'revisit' | 'compare' | 'search' | 'export' | 'terms' | 'checks' | 'failures' | 'seek' | 'note' | null
 
 export const STATUS: Record<NodeStatus, { label: string; icon: LucideIcon; tone: string }> = {
   passed: { label: '检查通过', icon: BadgeCheck, tone: 'green' },

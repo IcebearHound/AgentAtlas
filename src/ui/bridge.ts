@@ -1,8 +1,10 @@
 import type { Catalog, Request, Response } from '../core/types.ts'
 import { decodeBase64 } from './base64.ts'
 
+import type { UpdateRequest, UpdateStatus, PagePart } from '../core/updates.ts'
+
 declare const ATLAS_PANEL: boolean
-type Extra = { method: 'save'; name: string; content: string } | { method: 'copy'; text: string } | { method: 'pick' }
+type Extra = { method: 'updates'; input: UpdateRequest } | { method: 'save'; name: string; content: string } | { method: 'copy'; text: string } | { method: 'pick' }
   | { method: 'preferences/read' } | { method: 'preferences/write'; key: string; value: string } | { method: 'preferences/clear' }
   | { method: 'topics' }
 declare function acquireVsCodeApi(): { postMessage: (message: unknown) => void }
@@ -10,7 +12,8 @@ const api = typeof acquireVsCodeApi !== 'undefined' ? acquireVsCodeApi() : undef
 export const extension = !!api
 export const panel = ATLAS_PANEL
 export const standalone = !extension && !panel && location.protocol === 'file:'
-const prefs = new Map<string,string>()
+declare global { interface Window { atlasPrefs?: Map<string, string> } }
+const prefs = window.atlasPrefs ??= new Map<string,string>()
 export async function loadPreferences() {
   if (!api) return
   const existing = await host<Record<string, string>>({ method: 'preferences/read' })
@@ -27,7 +30,7 @@ if (api) window.addEventListener('message', ({ data: e }) => {
     changed(e.key)
   } else pending.get(e?.id)?.(e.data, e.error)
 })
-else window.addEventListener('storage', ({ key }) => {
+else if (!window.atlasMounted) window.addEventListener('storage', ({ key }) => {
   if (key === null || key.startsWith('agentatlas:')) changed(key?.slice('agentatlas:'.length))
 })
 async function host<T>(request: Request | Extra) {
@@ -50,6 +53,16 @@ export async function request<T extends Response>(args: Request): Promise<T> {
   if (!res.ok) throw new Error(json?.error || '请从本机启动器重新打开 AgentAtlas。')
   return json.data
 }
+export async function updateHost(input: UpdateRequest): Promise<UpdateStatus | PagePart> {
+  if (ATLAS_PANEL) return (await import('./panel.ts')).panelUpdate(input)
+  if (api) return host<UpdateStatus>({ method: 'updates', input })
+  if (standalone) throw Error('离线版不联网检查。')
+  const res = await fetch('/updates', { method: 'POST', headers: { 'content-type': 'application/json', 'x-agentatlas': 'local' },
+    body: JSON.stringify(input) })
+  if (!res.ok) throw Error('请从本机启动器重新打开 AgentAtlas。')
+  return (await res.json()).data
+}
+
 export async function currentThread(): Promise<Catalog> {
   if (ATLAS_PANEL) return (await import('./panel.ts')).readPanel({ method: 'current' }) as Promise<Catalog>
   throw new Error('只能在 Codex 面板中定位当前对话。')

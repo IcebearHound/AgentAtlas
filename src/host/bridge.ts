@@ -7,8 +7,8 @@ export class Bridge {
   private seq = 0
   private closed = false
   private pending = new Map<number, { resolve: (v: Response) => void; reject: (e: Error) => void }>()
-  constructor(workspace?: string, home?: string, trace?: string) {
-    this.worker = new Worker(join(__dirname, 'worker.cjs'), { workerData: { workspace, home, trace } })
+  constructor(workspace?: string, home?: string, trace?: string, file = join(__dirname, 'worker.cjs')) {
+    this.worker = new Worker(file, { workerData: { workspace, home, trace } })
     this.worker.on('message', ({ id, data, error }) => {
       const callbacks = this.pending.get(id)
       if (!callbacks) return

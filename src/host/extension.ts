@@ -1,10 +1,24 @@
 import * as vscode from 'vscode'
 import { randomBytes } from 'node:crypto'
-import { lstat, readFile } from 'node:fs/promises'
+import { lstat, readFile, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { Bridge } from './bridge.ts'
 import type { Request } from '../core/types.ts'
+
+import { Updater } from './updates.ts'
+
+declare const ATLAS_VERSION: string
+const updates = new Updater('vsix', ATLAS_VERSION, async (version, data) => {
+  const confirm = await vscode.window.showInformationMessage('安装 AgentAtlas ' + version + '？', { modal: true }, '安装')
+  if (!confirm) throw Error('已取消安装。')
+  const dir = await mkdtemp(join(tmpdir(), 'agentatlas-vsix-'))
+  try {
+    const file = join(dir, 'AgentAtlas.vsix')
+    await writeFile(file, data, { flag: 'wx' })
+    await vscode.commands.executeCommand('workbench.extensions.installExtension', vscode.Uri.file(file))
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
 
 const panels = new Map<string, vscode.WebviewPanel>()
 let writes: Promise<unknown> = Promise.resolve()
@@ -57,6 +71,9 @@ function reveal(context: vscode.ExtensionContext, trace?: string) {
             data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
             break
           }
+          case 'updates':
+            data = await updates.handle(request.input)
+            break
           case 'preferences/read':
             await writes.catch(() => {})
             data = Object.fromEntries(saved.keys().filter(prefKey).map(key => [key, saved.get(key)]))

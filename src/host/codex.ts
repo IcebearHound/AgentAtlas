@@ -3,7 +3,10 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { registerAppResource, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server'
 import type { McpUiResourceMeta } from '@modelcontextprotocol/ext-apps'
 import { z } from 'zod'
-import { open } from 'node:fs/promises'
+import { join, dirname } from 'node:path'
+import { gzipSync } from 'node:zlib'
+import { UPDATE_KEY, UPDATE_TOOL, stable } from '../core/updates.ts'
+import { Updater, installedVersion, hotInstall } from './updates.ts'
 import { BUILD_KEY, PACKET_KEY, PANEL_TOOL, PANEL_URI, panelUri, READ_TOOL } from '../core/panel.ts'
 import { PROJECT_LIMIT } from '../core/types.ts'
 import { PanelReader } from './panel.ts'
@@ -28,30 +31,51 @@ const read = z.strictObject({ request: z.discriminatedUnion('method', [
 
 const entrypoints = [{ type: 'thread' }]
 const currentUri = panelUri(ATLAS_VERSION)
-// Installation replaces this file atomically. A live stdio process keeps
-// its old bundle, so read just the build marker on occasional foreground
-// requests. Never reload executable code or restart the host from here.
-let installed = ATLAS_VERSION, checked = 0
-async function installedVersion() {
-  if (Date.now()-checked < 20000) return installed
-  checked = Date.now()
-  const file = await open(__filename,'r')
-  try {
-    const header = Buffer.alloc(72)
-    await file.read(header,0,header.length,0)
-    installed = /^\/\/ AgentAtlas Codex panel v(\d+\.\d+\.\d+)\r?\n/.exec(header.toString())?.[1] || ATLAS_VERSION
-    return installed
-  } finally { await file.close() }
+export function codexPanel() {
+  const html = PANEL_HTML
+  let encoded: string | undefined
+  return {
+    reader: new PanelReader(), html, version: ATLAS_VERSION,
+    page(part: number) {
+      encoded ??= gzipSync(html, { level: 2 }).toString('base64')
+      const size = 512 * 1024
+      return { chunk: encoded.slice(part * size, (part + 1) * size), more: (part + 1) * size < encoded.length }
+    },
+  }
 }
+
 const modes = { availableDisplayModes: ['fullscreen'], preferredDisplayMode: 'fullscreen' } satisfies McpUiResourceMeta
 const resourceMeta = {
   ui: { ...modes, prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] }, permissions: { clipboardWrite: {} } },
   'openai/ui': modes,
 }
 
-serveStdio(() => {
+if (require.main === module) serveStdio(() => {
   const server = new McpServer({ name: 'agentatlas', title: 'AgentAtlas', version: ATLAS_VERSION, icons })
-  const reader = new PanelReader()
+  let active = codexPanel()
+  let installed = ATLAS_VERSION, checked = 0
+  const updates = new Updater('codex', ATLAS_VERSION, hotInstall(__filename, 'codex', () => active,
+    async (bundle: { codexPanel: typeof codexPanel }) => {
+      const next = bundle.codexPanel()
+      if (!next.html.includes('<title>AgentAtlas</title>') || !next.page(0).chunk) throw Error('新版面板资源不完整。')
+      return next
+    }, next => { active = next; installed = next.version }), join(dirname(__filename), '.updates-disabled'))
+  server.registerTool(UPDATE_TOOL, {
+    title: 'AgentAtlas 版本更新', description: '仅供面板检查 GitHub 正式版、管理自动检查和应用用户确认的更新。',
+    annotations: { readOnlyHint: false, openWorldHint: true, destructiveHint: false },
+    _meta: { ui: { visibility: ['app'] } },
+    inputSchema: z.strictObject({ request: z.discriminatedUnion('action', [
+      z.strictObject({ action: z.enum(['status', 'check', 'auto']) }),
+      z.strictObject({ action: z.literal('configure'), enabled: z.boolean() }),
+      z.strictObject({ action: z.literal('apply'), version: z.string().regex(stable) }),
+      z.strictObject({ action: z.literal('page'), version: z.string().regex(stable), part: z.int().min(0).max(99) }),
+    ]) }),
+  }, async ({ request }) => {
+    const result = request.action === 'page' ?
+      request.version === active.version ? active.page(request.part) : { error: '面板版本已变化，请重试。' } :
+      await updates.handle(request)
+    return { content: [], _meta: { [UPDATE_KEY]: result } }
+  })
   // Entrypoints are invoked with {}. Do not populate the transcript with local data.
   server.registerTool(PANEL_TOOL, {
     title: 'AgentAtlas', icons, description: '查看主对话与侧聊的技术路线树，追溯最近尝试、结果、转向与最终选择。',
@@ -67,9 +91,12 @@ serveStdio(() => {
   }, async ({ request }, context) => {
     const thread = context.mcpReq._meta?.threadId
     try {
-      const packet = await reader.handle(request, typeof thread === 'string' ? thread : undefined)
-      const version = await installedVersion().catch(()=>ATLAS_VERSION)
-      return { content: [], _meta: { [PACKET_KEY]: packet, [BUILD_KEY]: version } }
+      const packet = await active.reader.handle(request, typeof thread === 'string' ? thread : undefined)
+      if (Date.now() - checked > 20000) {
+        checked = Date.now()
+        installed = await installedVersion(__filename, 'codex').catch(() => active.version)
+      }
+      return { content: [], _meta: { [PACKET_KEY]: packet, [BUILD_KEY]: installed } }
     } catch (e) {
       const error = e instanceof Error && !('code' in e) ? e.message : '本机记录读取失败，请刷新会话列表。'
       return { content: [], isError: true, _meta: { [PACKET_KEY]: { error } } }
@@ -78,7 +105,7 @@ serveStdio(() => {
   // Also serve the unversioned URI requested by a pre-0.0.8 tool manifest.
   for (const uri of [currentUri,PANEL_URI]) {
     registerAppResource(server, uri===currentUri?'AgentAtlas':'AgentAtlas (legacy)', uri, { _meta: resourceMeta }, async () => ({
-      contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: PANEL_HTML, _meta: resourceMeta }],
+      contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: active.html, _meta: resourceMeta }],
     }))
   }
   return server

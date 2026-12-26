@@ -2,7 +2,7 @@
 
 **在 Codex 旁一眼看清 Agent 刚做了什么、成效如何、还有什么没验证。** 路线树打开时就定位到最新分支，用编号和蓝色连线标出最近三个探索阶段。顺着分支看各条技术路线为什么试、为什么换、最后选了什么。点一条结果，就能回查当时的原话、补丁或检查。
 
-[在 Codex 中安装](docs/codex.md) · [快速上手](docs/quickstart.md) · [数据和证据说明](docs/evidence.md) · [历史版本 v0.0.1](https://github.com/IcebearHound/AgentAtlas/releases/tag/v0.0.1)
+[在 Codex 中安装](docs/codex.md) · [快速上手](docs/quickstart.md) · [数据和证据说明](docs/evidence.md) · [下载最新版](https://github.com/IcebearHound/AgentAtlas/releases/latest)
 
 <img src="docs/images/panel-decisions.png" width="590" alt="一个消息推送任务：短轮询太慢，代理不支持 WebSocket，最终用服务端推送并补上断线续传">
 
@@ -10,12 +10,22 @@
 
 ## 在 Codex 对话旁打开
 
-在仓库根目录依次运行 `npm ci`、`npm run build`、`npm run codex:install`。安装一次，本机各项目共用。需要 Node.js 22.16+ 和支持对话应用的 Codex 桌面版。已装过面板的用户见[更新说明](docs/codex.md)。
+从[正式版](https://github.com/IcebearHound/AgentAtlas/releases/latest)下载并解压 `AgentAtlas-0.0.10-codex.zip`，Windows 双击 `Install-Codex.cmd`。也可以在仓库根目录依次运行 `npm ci`、`npm run build`、`npm run codex:install`。安装一次，本机各项目共用。需要 Node.js 22.16+ 和支持对话应用的 Codex 桌面版。已装过面板的用户见[更新说明](docs/codex.md)。
 
 1. 在对话右侧点 **＋ → 自定义 → 勾选 AgentAtlas → 完成**，然后点 **AgentAtlas**。
 2. 看到绿色 **本对话**，说明已按对话 ID 定位到本机记录。若记录尚未写入，面板会等待，不会打开同项目里时间最近的另一条对话。
 3. 在 **路线树 → 全程** 点主题名或用 **定位分支** 打开小结。先看原问题、做法、结果和后续反馈，再点具体方案核对取舍。箭头展开或折叠分支，**1 / 2 / 3** 跳转到最近阶段。看过原始依据后点 **返回全程路线树** 回到原处。
 4. 切到 **单任务**，在 **任务** 菜单中选一个问题。点画布上方的摘要行展开 **任务小结**，点绿色方案定位已采用或已落地的分支。想看其他会话，点左上角的对话名，或在项目总览点 **查看路线树**。
+
+## 使用导览与设置
+
+按 **F1** 或点右上角的指南针，跟着示例看一次失败如何被修正。点 **偏好设置** 可随时重看导览、切换主题、显示小地图或管理更新。
+
+Codex 面板、本地服务和 VS Code 扩展默认在启动后及前台运行期间每 6 小时检查一次 GitHub 正式版。可关闭自动检查，或点 **检查更新**。检查只请求公开版本清单，不上传对话、路径或标注。
+
+- **Codex 面板与本地服务**：出现新版提示后，点 **查看更新 → 原地更新**。校验通过后替换单个程序文件，在原标签页重新打开当前记录，无需重启 MCP 或本地服务。旧版首次升级见[更新说明](docs/codex.md)。
+- **VS Code**：点 **安装新版**，确认安装后按 VS Code 提示重载窗口。
+- **离线 HTML**：不联网。需要新版时单独下载新的 HTML，便携包的服务更新不会改写离线副本。
 
 ## 其他入口
 
@@ -74,11 +84,12 @@ npm start -- --open
 ```sh
 npm run verify
 npm run package
-npm run test:codex -- release/AgentAtlas-0.0.9-codex.zip
+npm run test:codex -- release/AgentAtlas-0.0.10-codex.zip
 npm run test:portable
-node scripts/test-extension.mjs release/AgentAtlas-0.0.9.vsix
+node scripts/test-extension.mjs release/AgentAtlas-0.0.10.vsix
 ```
 
+- 发布正式版时，将本次构建的两个 ZIP、VSIX、HTML、两个版本化的 `.cjs` 和 `agentatlas-latest.json` 一起上传为同一个 `v<版本>` 的 GitHub Release，全部就绪后再设为 Latest。清单记录三个更新包的字节数和 SHA-256，勿混用不同构建。
 - `verify` 执行类型检查、核心测试、构建与 Playwright 端到端用例。Windows 优先使用已安装的 Chrome 或 Edge。没有可用浏览器时先运行 `npx playwright install chromium`，或用 `BROWSER_CHANNEL` 指定通道。
 - `test:codex` 在临时 `CODEX_HOME` 安装、更新和卸载服务，通过真实 Codex App Server 验证[对话入口](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#thread-entrypoint)、资源与工具。用浏览器沙箱模拟面板容器，验证同目录多对话选择、明确挂接的侧聊、实时追加、跨 5,000 行的方向还原与证据跳转、项目知识对照、对话树、选区草稿、复盘与导出。测试不进行推理或读取个人会话。
 - `test:portable` 将发布包解压到独立临时目录，核验单文件跟踪、增量更新、失败复盘、断网打开与导入。

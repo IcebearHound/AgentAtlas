@@ -17,6 +17,11 @@ class ErrorBoundary extends Component {
     return <App recover={this.state.recover} />
   }
 }
-void loadPreferences().catch(() => undefined).then(() => {
-  createRoot(document.getElementById('root')!).render(<ErrorBoundary />)
-})
+declare const ATLAS_VERSION: string
+function mount() {
+  const root = createRoot(document.getElementById('root')!)
+  window.atlasMounted = () => root.unmount()
+  root.render(<ErrorBoundary />)
+}
+if (window.atlasMounted) window.atlasNext = { version: ATLAS_VERSION, mount }
+else void loadPreferences().catch(() => undefined).then(mount)

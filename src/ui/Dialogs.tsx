@@ -1,16 +1,15 @@
 import { useContext, useMemo, useState } from 'react'
 import { BranchNotes, useBranchName } from './BranchNotes.tsx'
-import { Check, CircleAlert, Copy, Download, FileJson, FileText, GitCompareArrows, GitFork, Network, RotateCcw, Search, Settings2, ShieldCheck, Trash2, X } from 'lucide-react'
+import { Check, CircleAlert, Copy, Download, FileJson, FileText, GitCompareArrows, GitFork, Network, RotateCcw, Search, X } from 'lucide-react'
 import { duration, brief, type Atlas, type Branch, type Entry, type LinkEdit, type Marks, type NodeStatus, type Relation, type Segment } from '../core/types.ts'
 import { facts } from '../core/tree.ts'
 import { promptFor, report } from '../core/report.ts'
 import { compareMetrics, failureExcerpt, numberLabel } from '../core/insights.ts'
-import { copy, save, clearMemory, extension, panel, standalone } from './bridge.ts'
+import { copy, save, extension, panel } from './bridge.ts'
 import { ACTIONS, Badge, Blank, Dialog, elapsed, formatTime, RELATIONS, SOURCES, STATUS, statusKeys } from './shared.tsx'
 import { Diff } from './Evidence.tsx'
 import { searchEntries } from './Journal.tsx'
 
-declare const ATLAS_VERSION: string
 type Close = { close: () => void }
 export function FindDialog({ atlas, entries, select, concept, evidence, close }: Close & {
   atlas: Atlas; entries: Entry[]; select: (id: string) => void; concept: (id: string) => void; evidence: (e: Entry) => void
@@ -183,29 +182,5 @@ export function Export({ segment, atlas, marks, cursor, close, toast }: Close & 
         {full === !!i && <Check />}</button>
     })}
     <p className="notice"><CircleAlert />{error || '文件可能含有项目名称、代码或敏感信息。已过滤常见凭据格式，分享前仍请手动检查。'}</p>
-  </Dialog>
-}
-
-export type Settings = { theme: 'light' | 'dark' | 'system'; mini: boolean }
-export function Preferences({ close, settings, change, connected, trace, count, reset }: Close & {
-  settings: Settings; change: (s: Settings) => void; connected: boolean; trace: boolean; count: number; reset: () => void
-}) {
-  const [confirm, setConfirm] = useState(false)
-  return <Dialog title="偏好设置" icon={Settings2} close={close} className="preferences">
-    <div className="setting"><div><b>外观</b><small>选择工作台主题</small></div><select aria-label="界面主题" value={settings.theme}
-      onChange={e => change({ ...settings, theme: e.target.value as Settings['theme'] })}>
-      <option value="light">浅色</option><option value="dark">深色</option><option value="system">{panel ? '跟随 Codex' : '跟随系统'}</option></select></div>
-    <label className="setting"><div><b>画布小地图</b><small>在执行树右下角显示位置概览</small></div><input type="checkbox" checked={settings.mini} onChange={e => change({ ...settings, mini: e.target.checked })} /></label>
-    <div className="setting"><div><b>{panel ? 'Codex 对话面板' : standalone ? '离线文件版' : trace ? '独立事件流' : connected ? `已识别 ${count} 个本地会话` : '未连接本地会话'}</b>
-      <small>{panel ? '按对话 ID 匹配本机记录。切换后，点击定位图标返回本对话。' : standalone ? 'JSONL 在浏览器内解析。' : trace ? '只跟踪指定的 JSONL 文件，不扫描会话目录。' : '从 CODEX_HOME 或 ~/.codex/sessions 只读加载，不上传记录。'}</small></div><ShieldCheck size={19} /></div>
-    <div className="help-text">
-      <h4>AgentAtlas {ATLAS_VERSION} · 读图说明</h4>
-      <p>路线树按任务绘制候选方案和改进分支。点路线看为什么尝试、发现和取舍，点依据可回到原始记录。检查通过不代表最终采用。执行树按编辑、检查与重试分组，点连线可校正关系。</p>
-      <p>知识图按本地规则识别概念。连线表示同一节点内共现，线越粗，共现越多。掌握程度由你自评，保存在当前浏览器或扩展中。</p>
-      <p>拖动画布或节点，滚轮缩放。双击失败节点看证据。Ctrl K 搜索，F 专注，← / → 逐条回放。</p>
-    </div>
-    <div className="setting"><div><b>本地偏好与标注</b><small>清除本应用的自评、笔记、项目术语和关系标注，不影响 Codex。</small></div>
-      {confirm ? <button className="btn danger" onClick={() => { clearMemory(); reset(); close() }}>确认清除</button> :
-        <button className="icon" aria-label="清除本地标注" onClick={() => setConfirm(true)}><Trash2 /></button>}</div>
   </Dialog>
 }

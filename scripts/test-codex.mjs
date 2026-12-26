@@ -9,6 +9,7 @@ import { chromium, expect } from '@playwright/test'
 import { unzipSync } from 'fflate'
 import { browserChannel } from './browser.ts'
 import { cmd, encode, message, row, trace } from '../tests/fixtures.ts'
+import { UPDATE_TOOL, UPDATE_KEY } from '../src/core/updates.ts'
 import { PANEL_TOOL, PANEL_URI, panelUri, READ_TOOL, PACKET_KEY, BUILD_KEY } from '../src/core/panel.ts'
 
 // A real local Codex app-server with an empty profile. No account, chat messages,
@@ -84,6 +85,13 @@ try {
   assert.deepEqual(service.tools[READ_TOOL]._meta.ui.visibility, ['app'])
   assert.equal(service.serverInfo.version, version)
   const call = (tool,args) => rpc('mcpServer/tool/call', {...selector,tool,arguments:args})
+  assert.deepEqual(service.tools[UPDATE_TOOL]._meta.ui.visibility, ['app'])
+  assert.equal(service.tools[UPDATE_TOOL].annotations.readOnlyHint, false)
+  const update = async request => (await call(UPDATE_TOOL, {request}))._meta[UPDATE_KEY]
+  assert.equal((await update({action:'configure',enabled:false})).enabled,false)
+  assert.equal((await update({action:'auto'})).checked,undefined)
+  assert.equal((await update({action:'status'})).running,version)
+  assert.ok((await update({action:'apply',version:'99.0.0'})).error)
   const activation = await call(PANEL_TOOL,{})
   assert.ok(!activation.isError)
   const { contents } = await rpc('mcpServer/resource/read',{...selector,uri:tool._meta.ui.resourceUri})
@@ -135,6 +143,7 @@ try {
   // version. The actual server's build marker is checked by read() above.
   let updatedBuild = '99.0.0'
   await page.exposeFunction('panelRead',async (tool,args) => {
+    if (tool === UPDATE_TOOL) return call(tool,args)
     assert.equal(tool, READ_TOOL)
     const result = await read(args.request)
     if (result._meta[PACKET_KEY].gzip) compressed = true
@@ -326,6 +335,8 @@ try {
   await expect(p.locator('.route-board')).not.toContainText('npm test')
   await action('偏好设置').click()
   await expect(p.getByRole('dialog')).toContainText('AgentAtlas ' + version)
+  await expect(p.getByRole('switch',{ name:'自动检查更新' })).not.toBeChecked()
+  await shot('settings')
   await action('关闭弹窗').click()
   await page.setViewportSize({width:660,height:970})
   await shot('routes')

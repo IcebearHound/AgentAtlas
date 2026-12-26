@@ -15,8 +15,8 @@ const panel = { ATLAS_PANEL: 'true', ATLAS_VERSION: JSON.stringify(version) }
 const [view] = await Promise.all([
   build({ ...web, define: panel, outfile: 'dist/panel/app.js', write: false, metafile: true }),
   build({ ...web, define: { ...panel, ATLAS_PANEL: 'false' }, outfile: 'dist/web/app.js' }),
-  build({ ...shared, entryPoints: ['src/host/server.ts', 'src/host/worker.ts', 'src/host/extension.ts'],
-    platform: 'node', format: 'cjs', target: 'node22', external: ['vscode'], outdir: 'dist', outExtension: { '.js': '.cjs' } }),
+  build({ ...shared, entryPoints: ['src/host/worker.ts', 'src/host/extension.ts'],
+    platform: 'node', format: 'cjs', target: 'node22', external: ['vscode'], define: panel, outdir: 'dist', outExtension: { '.js': '.cjs' } }),
   copyFile('src/ui/index.html', 'dist/web/index.html'),
   copyFile('src/ui/icon.svg', 'dist/web/icon.svg'),
   writeFile('dist/web/topics.bin', weights),
@@ -31,6 +31,14 @@ const page = (script, style, licenses) => html
   .replace('<link rel="stylesheet" href="./app.css">', () => '<style>' + style + '</style>')
   .replace('<script src="./app.js"></script>', () => '<script>' + script.replace(/<\/script/gi, '<\\/script') + '</script>')
 await writeFile('dist/AgentAtlas.html', page(js, css, terms))
+
+// The portable HTTP runtime and its worker travel together as one atomic update.
+await build({
+  ...shared, entryPoints: ['src/host/server.ts'], outfile: 'dist/server.cjs',
+  platform: 'node', format: 'cjs', target: 'node22',
+  banner: { js: '// AgentAtlas Portable v' + version },
+  define: { ATLAS_VERSION: JSON.stringify(version), WEB_FILES: JSON.stringify([html, js, css, logo, weights.toString('base64')]) },
+})
 
 // Codex launches this single file directly over stdio; no localhost or external assets.
 const part = suffix => view.outputFiles.find(f => f.path.endsWith(suffix)).text

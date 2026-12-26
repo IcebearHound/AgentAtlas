@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, ChevronsRight, CircleAlert, Download, FileJson, FolderClosed, GitCompareArrows, History, ListFilter, LoaderCircle, LocateFixed, MessageSquareText, Network, PanelRightClose, PanelRightOpen, Search, Settings2, Upload, Workflow, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, ChevronsRight, CircleAlert, Compass, Download, FileJson, FolderClosed, GitCompareArrows, History, ListFilter, LoaderCircle, LocateFixed, MessageSquareText, Network, PanelRightClose, PanelRightOpen, Search, Settings2, Upload, Workflow, X } from 'lucide-react'
 import { buildAtlas } from '../core/tree.ts'
 import { associate, forgetTerm, linkableChecks, marksFor, withMark } from '../core/frontier.ts'
 import { NO_TERMS, type ProjectTerm } from '../core/terms.ts'
-import { demoMarks } from '../core/demo.ts'
+import { demoMarks, demo as sampleTrace } from '../core/demo.ts'
 import { projectHandle, type Branch, type CheckLinks, type Entry, type LinkEdits, type Mark, type Marks, type NodeStatus, type Session } from '../core/types.ts'
 import { caption, extension, panel, recall, remember, standalone } from './bridge.ts'
 import { useSource } from './useSource.ts'
@@ -33,11 +33,12 @@ import { knowledgeReport } from '../core/knowledge.ts'
 import { MessageTree, type ChatMemory } from './Conversation.tsx'
 import { conversation, conversationReport } from '../core/conversation.ts'
 import { Terms } from './Terms.tsx'
-import { Compare, Export, FilterMenu, FindDialog, Preferences, RelationDialog, Revisit, type Settings } from './Dialogs.tsx'
+import { Compare, Export, FilterMenu, FindDialog, RelationDialog, Revisit } from './Dialogs.tsx'
+import { Guide, Preferences, useUpdates, type Settings } from './Settings.tsx'
 
 declare const ATLAS_VERSION: string
 const defaultSettings: Settings = { theme: panel ? 'system' : 'light', mini: true }
-function BuildNotice() {
+function BuildNotice({ settings }: { settings: () => void }) {
   const [installed,set] = useState(document.documentElement.dataset.installed)
   useEffect(()=>{
     const update = ()=>set(document.documentElement.dataset.installed)
@@ -46,7 +47,8 @@ function BuildNotice() {
     return ()=>window.removeEventListener('atlas:build',update)
   },[])
   return installed && installed!==ATLAS_VERSION ? <div className="build-notice" role="status">
-    <CircleAlert size={15}/><span>本页 {ATLAS_VERSION}，本机已安装 {installed}。请关闭此标签页，在 Codex 设置中重启 agentatlas MCP，再打开 AgentAtlas。</span>
+    <CircleAlert size={15}/><span>本页 {ATLAS_VERSION}，本机已安装 {installed}。请先在设置中切换新版；若为手动安装，请重启 agentatlas MCP 后再打开。</span>
+    <button className="text-button" onClick={settings}>查看设置</button>
   </div> : null
 }
 const views = [
@@ -123,7 +125,7 @@ export function App({ recover }: { recover: boolean }) {
   const [pair, setPair] = useState<[string, string]>()
   const [wide, focus] = useState(false)
   const [dropping, drag] = useState(false)
-  const [toast, notify] = useState('')
+  const [toast, notify] = useState(window.atlasResume ? '已更新至 v' + ATLAS_VERSION : '')
   const file = useRef<HTMLInputElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
   const storageError = () => notify('仅本次生效：本地存储不可用。')
@@ -132,6 +134,7 @@ export function App({ recover }: { recover: boolean }) {
     return () => window.removeEventListener('atlas:storage-error', storageError)
   }, [])
   const [settings, setSettings] = useSaved<Settings>('settings', defaultSettings, storageError)
+  const updates = useUpdates(settings, source.resume)
   const [edits, correct] = useSaved<LinkEdits>('edits:' + session.id, {}, storageError)
   const [notes, saveNotes] = useSaved<Notes>('notes:' + session.id, {}, storageError)
   const [savedMarks, saveMarks] = useSaved<Marks>('marks', {}, storageError)
@@ -442,6 +445,7 @@ export function App({ recover }: { recover: boolean }) {
     const dismiss = (e: PointerEvent) => { if (!popoverRef.current?.contains(e.target as Node)) pop(false) }
     const keydown = (e: KeyboardEvent) => {
       if (document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) return
+      if (e.key === 'F1') { e.preventDefault(); openModal('guide'); return }
       if (e.altKey && e.key === 'ArrowLeft' && project == null) {
         const action = origin ? restoreOrigin : view === 'knowledge' && back
         if (action) { e.preventDefault(); void action() }
@@ -518,10 +522,14 @@ export function App({ recover }: { recover: boolean }) {
         <i className="divider" />
         <button className="action" aria-label="导入" title="导入 Codex JSONL 或 JSON 快照" onClick={upload}><Upload /><span>导入</span></button>
         {project == null && <button className="action" aria-label="导出" title={routes ? summary ? '导出方向摘要' : routeMap ? '导出全程路线树' : '导出路线复盘' : messages ? '导出对话树' : goalKnowledge ? '导出目标知识' : '导出报告'} disabled={!hasEvents || overviewView && book.pending || routes && !task && !routeMap?.count} onClick={() => openModal('export')}><Download /><span>导出</span></button>}
-        <button className="icon" title="偏好设置" aria-label="偏好设置" onClick={() => openModal('settings')}><Settings2 /></button>
+        <button className="icon guide-action" title="使用导览 (F1)" aria-label="使用导览" onClick={() => openModal('guide')}><Compass /></button>
+        <button className={updates.pending ? 'icon has-release' : 'icon'} title={updates.pending ? '可更新至 v' + updates.pending : '偏好设置'} aria-label="偏好设置" onClick={() => openModal('settings')}><Settings2 /></button>
       </div>
     </header>}
-    {panel && <BuildNotice/>}
+    {panel && <BuildNotice settings={() => openModal('settings')}/>}
+    {!wide && updates.pending && !updates.installed && <div className="banner release-banner" role="status">
+      AgentAtlas v{updates.pending} 可用<button className="text-button" onClick={() => openModal('settings')}>查看更新<ChevronRight size={13}/></button>
+    </div>}
     {project == null && !wide && !waiting && <div className="viewbar">
       <nav aria-label="视图" className="view-tabs">
         {views.map(({ key, icon: Icon, title }) => <button key={key} className={view === key ? 'current' : ''} aria-label={title} aria-current={view === key ? 'page' : undefined} onClick={() => {
@@ -649,7 +657,8 @@ export function App({ recover }: { recover: boolean }) {
     <SelectionMenu key={session.id} notify={notify}/>
     {modal === 'switch' && <SessionPicker source={source} close={close} open={open} upload={upload} project={key => { close(); overview(key) }} />}
     {modal === 'seek' && <SegmentPicker segment={source.segment} close={close} jump={seek} />}
-    {modal === 'settings' && <Preferences settings={settings} change={updateSettings} close={close} connected={source.catalog.connected}
+    {modal === 'guide' && <Guide close={close} sample={() => open(sampleTrace.session)}/>}
+    {modal === 'settings' && <Preferences settings={settings} guide={() => openModal('guide')} updates={updates} change={updateSettings} close={close} connected={source.catalog.connected}
       trace={source.catalog.sessions[0]?.source === 'trace'} count={source.catalog.sessions.length}
       reset={() => { setSettings(defaultSettings); correct({}); saveNotes({}); saveMarks({}); saveChecks({}); saveTerms({}); saveSample(demoMarks); source.follow(true); notify('已清除本地标注与偏好') }} />}
     {modal === 'note' && node && <NoteEditor node={node} close={close} save={value => {

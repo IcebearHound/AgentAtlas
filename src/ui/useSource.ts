@@ -18,11 +18,12 @@ function loadModel() {
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '读取失败，请重试。'
 export function useSource(recover: boolean) {
+  const [resume] = useState(window.atlasResume)
   const [catalog, setCatalog] = useState<Catalog>(EMPTY_CATALOG)
   const [segment, setSegment] = useState<Segment>(demo)
   const [topicModel, setModel] = useState<TopicEncoder>()
   const [position, setPosition] = useState<Position>()
-  const [imports, setImports] = useState<Session[]>([])
+  const [imports, setImports] = useState<Session[]>(resume?.imports || [])
   const [watch, setWatch] = useState(true)
   const [loading, setLoading] = useState(!standalone && !recover)
   const [waiting, setWaiting] = useState(panel && !recover)
@@ -32,7 +33,7 @@ export function useSource(recover: boolean) {
   const [pickFirst, showPicker] = useState(false)
   const generation = useRef(0)
   const scanSeq = useRef(0)
-  const files = useRef(new Map<string, File>())
+  const files = useRef(resume?.files || new Map<string, File>())
   const current = useRef(segment)
   const refresh = useCallback(async (archive: boolean) => {
     if (standalone) return EMPTY_CATALOG
@@ -108,6 +109,16 @@ export function useSource(recover: boolean) {
 
   useEffect(() => {
     if (standalone || recover) return
+    if (resume) {
+      delete window.atlasResume
+      if (resume.session) {
+        const target = resume.session
+        void refresh(resume.archives).then(() => open(target, resume.position)).then(ok => {
+          if (!ok) setWaiting(false)
+        })
+        return
+      }
+    }
     if (panel) { void matchThread('boot'); return }
     const initial = generation.current
     refresh(false).then(cat => {
@@ -208,6 +219,7 @@ export function useSource(recover: boolean) {
   }, [activate])
   const follow = useCallback((value: boolean) => { setWatch(value); remember('watch:' + current.current.session.id, value) }, [])
   return { segment, catalog, topicModel, live, watch, follow, tick, loading, pickFirst, showPicker, error, setError, archives, scanning, refresh, open, imports, importFile, waiting, matchThread, earlierDirections, readPrompt,
+    resume: { session: waiting ? undefined : segment.session, position, archives, imports, files: files.current },
     browsing, fromStart: typeof position === 'object',
     older: segment.start > 0 ? () => open(segment.session, segment.start) : undefined,
     newer: segment.end < segment.session.size ? () => open(segment.session, { from: segment.end }) : undefined,

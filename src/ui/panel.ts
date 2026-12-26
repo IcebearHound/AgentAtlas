@@ -5,9 +5,11 @@ import { decodeBase64 } from './base64.ts'
 
 declare const ATLAS_VERSION: string
 
-let connection: Promise<App> | undefined
+import { UPDATE_KEY, UPDATE_TOOL, type UpdateRequest, type UpdateStatus, type PagePart } from '../core/updates.ts'
+
+declare global { interface Window { atlasConnection?: Promise<App> } }
 function connect() {
-  if (!connection) {
+  if (!window.atlasConnection) {
     const app = new App({ name: 'AgentAtlas', version: ATLAS_VERSION }, {}, { autoResize: false, webMcpBridge: false })
     const theme = (value?: string) => {
       if (value !== 'light' && value !== 'dark') return
@@ -15,7 +17,7 @@ function connect() {
       window.dispatchEvent(new Event('atlas:theme'))
     }
     app.onhostcontextchanged = ctx => theme(ctx.theme)
-    connection = app.connect(undefined, { timeout: 12000 }).then(() => {
+    window.atlasConnection = app.connect(undefined, { timeout: 12000 }).then(() => {
       theme(app.getHostContext()?.theme)
       const caps = app.getHostCapabilities()
       document.documentElement.dataset.draftMode = caps?.experimental?.['openai/message'] && caps.message?.text ? 'draft' :
@@ -23,11 +25,11 @@ function connect() {
       return app
     }).catch(async () => {
       await app.close().catch(() => {})
-      connection = undefined
+      window.atlasConnection = undefined
       throw new Error('无法连接 Codex，请重新打开 AgentAtlas 标签页。')
     })
   }
-  return connection
+  return window.atlasConnection
 }
 
 async function call(app: App, request: PanelRequest) {
@@ -56,6 +58,14 @@ export async function readPanel(request: PanelRequest): Promise<AtlasResponse> {
   }
   const stream = new Blob(chunks).stream().pipeThrough(new DecompressionStream('gzip'))
   return new Response(stream).json()
+}
+
+export async function panelUpdate(request: UpdateRequest) {
+  const app = await connect()
+  const result = await app.callServerTool({ name: UPDATE_TOOL, arguments: { request } }, { timeout: 95000 })
+  const status = result._meta?.[UPDATE_KEY] as UpdateStatus | PagePart | undefined
+  if (!status || result.isError) throw Error('请检查 Codex 的 agentatlas 服务是否已升级。')
+  return status
 }
 
 export async function download(name: string, content: string) {
