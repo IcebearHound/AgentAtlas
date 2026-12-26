@@ -15,7 +15,7 @@ const source = process.argv[2] || join('release', name + '.zip')
 const bundle = unzipSync(await readFile(source))
 const expected = ['Start-AgentAtlas.cmd', 'README.md', 'evidence.md', 'LICENSE.txt', 'examples/cache-visibility.jsonl',
   'dist/THIRD_PARTY_NOTICES.txt', 'dist/AgentAtlas.html', 'dist/worker.cjs', 'dist/server.cjs',
-  'dist/web/app.js', 'dist/web/app.css', 'dist/web/index.html', 'dist/web/icon.svg']
+  'dist/web/app.js', 'dist/web/app.css', 'dist/web/index.html', 'dist/web/icon.svg', 'dist/web/topics.bin']
 assert.deepEqual(Object.keys(bundle).sort(), expected.map(f => name + '/' + f).sort())
 const stage = await mkdtemp(join(tmpdir(), 'agentatlas-portable-'))
 const cwd = join(stage, '示例 Application')

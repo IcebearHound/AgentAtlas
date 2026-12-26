@@ -34,6 +34,8 @@ interface Topic {
   label: string
   key: string
   object: string
+  comparable: boolean
+  domain?: string
   intent: boolean
   vector: Float32Array
   stem: Float32Array
@@ -46,19 +48,19 @@ function topic(text:string, model:TopicEncoder): Topic {
   const key = normal.replace(metric,'').trim().replace(/的$/,'')
   const stem = key.replace(qualifier,'').replace(/的$/,'').trim()
   const object = stem.length >= 2 ? stem : key
+  const vector = model.embed(key)
+  const comparable = specific(key) && !/(?:[、/＋+]|[^和与]{2,}[和与][^和与]{2,}|\band\b)/i.test(key)
+  const domain = key.match(/(?:前端|后端|安卓|苹果|服务端|客户端|生产环境|测试环境|desktop|mobile|android|ios|frontend|backend|client|server)/i)?.[0]
   return { label: specific(normal) && !/[a-z]/i.test(label) ? normal : label, key, object, intent,
-    vector:model.embed(key), stem:model.embed(object), tokens:model.tokens(key) }
+    comparable, domain, vector, stem:object===key ? vector : model.embed(object), tokens:model.tokens(key) }
 }
-function affinity(a:Topic, b:Topic, model:TopicEncoder) {
-  if (!specific(a.key) || !specific(b.key)) return 0
-  if (a.key === b.key) return 1
-  if ([a.key,b.key].some(k => /(?:[、/＋+]|[^和与]{2,}[和与][^和与]{2,}|\band\b)/i.test(k))) return 0
+// Exact keys are resolved by nearest() before comparing distinct topics.
+function affinity(a:Topic, b:Topic, embed:(text:string)=>Float32Array) {
+  if (!b.comparable) return 0
   if (Math.max(a.object.length,b.object.length) > Math.min(a.object.length,b.object.length) * 2.5) return 0
-  const boundary = /(?:前端|后端|安卓|苹果|服务端|客户端|生产环境|测试环境|desktop|mobile|android|ios|frontend|backend|client|server)/i
-  const domainA = a.key.match(boundary)?.[0], domainB = b.key.match(boundary)?.[0]
-  if (domainA && domainB && domainA !== domainB) return 0
+  if (a.domain && b.domain && a.domain !== b.domain) return 0
   const semantic = similarity(a.vector,b.vector)
-  const objects = similarity(a.stem,b.stem)
+  const objects = a.stem === a.vector && b.stem === b.vector ? semantic : similarity(a.stem,b.stem)
   if (semantic < .19 && objects < .42) return 0
   if (semantic > .5 && /[图树]$/.test(a.key) && /[图树]$/.test(b.key) &&
       a.key.length >= 3 && a.key.slice(0,-1) === b.key.slice(0,-1)) return semantic
@@ -68,7 +70,7 @@ function affinity(a:Topic, b:Topic, model:TopicEncoder) {
   if (common.length) {
     const rest = (terms:string[]) => terms.filter(t => !common.includes(t)).join(' ').replace(/ ##/g,'')
     const left = rest(a.tokens), right = rest(b.tokens)
-    if (left && right && similarity(model.embed(left),model.embed(right)) < .24) return 0
+    if (left && right && similarity(embed(left),embed(right)) < .24) return 0
   }
   // Shared labels like "树", "cache" or "失败" do not identify the
   // underlying object. Require meaningful agreement after removing them.
@@ -254,6 +256,17 @@ function attach(bucket: Bucket, source: RouteNode, children: RouteNode[]) {
 // weak matches must not bridge unrelated subjects. Never rewrite a decision.
 export function mergeTopics(roots: RouteNode[], model: TopicEncoder, missing: RouteMap['missing'] = []) {
   const cache = new Map<string,Topic>()
+  // A shared noun can produce the same remainder in every comparison
+  // against the 160 most recent topics. Keep this bounded to one projection.
+  const remainders = new Map<string,Float32Array>()
+  const embed = (text:string) => {
+    const saved = remainders.get(text)
+    if (saved) return saved
+    const vector = model.embed(text)
+    if (remainders.size >= 1024) remainders.clear()
+    remainders.set(text,vector)
+    return vector
+  }
   const describe = (s:string) => {
     if (!cache.has(s)) cache.set(s, topic(s,model))
     return cache.get(s)!
@@ -263,10 +276,11 @@ export function mergeTopics(roots: RouteNode[], model: TopicEncoder, missing: Ro
   function nearest(t:Topic) {
     if (!specific(t.key)) return
     const exact = byKey.get(t.key)
-    if (exact) return exact
+    if (exact || !t.comparable) return exact
     let best: Bucket | undefined, score = 0
-    for (const b of buckets.slice(-160)) {
-      const next = affinity(t,b.topic,model)
+    for (let i = Math.max(0,buckets.length-160); i < buckets.length; i++) {
+      const b = buckets[i]
+      const next = affinity(t,b.topic,embed)
       if (next > score) { best = b; score = next }
     }
     return best

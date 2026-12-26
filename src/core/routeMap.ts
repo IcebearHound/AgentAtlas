@@ -219,14 +219,25 @@ export function buildRouteMap(map: DirectionMap, title: string, review?: RouteRe
   return result
 }
 
-/** Use the same topic projection for the canvas selector. Keep only real
- * methods and their own task references, even when a recap spans topics. */
+// The full tree and single-task selector use the same inferred methods.
+// Retain even empty trees here: their prompts can still supply context.
+export function projectTasks(map: DirectionMap, title:string, encoder?: TopicEncoder) {
+  const all = map.goals.map(buildSolutions)
+  const routeMap = buildRouteMap(map, title, undefined, encoder, new Map(all.map(t => [t.task.id,t])))
+  return { routeMap, tasks: () => selectTasks(map, all, routeMap, encoder) }
+}
+
 export function taskTrees(map: DirectionMap, encoder?: TopicEncoder) {
-  const trees = map.goals.map(buildSolutions).filter(t => t.routes.length)
+  return projectTasks(map, map.top, encoder).tasks()
+}
+
+/** Keep only real methods and their own task references, even when a
+ * recap spans topics. */
+function selectTasks(map:DirectionMap, all:SolutionTree[], projected:RouteMap, encoder?:TopicEncoder) {
+  const trees = all.filter(t => t.routes.length)
   if (!trees.length) return trees
   const methods = new Map(trees.flatMap(t => t.routes.map(s => [s.id,s] as const)))
   const lookup = new Map(map.goals.map(g => [g.id,g]))
-  const projected = buildRouteMap(map, map.top, undefined, encoder, new Map(trees.map(t => [t.task.id,t])))
   const summaries = readingsByTopic(projected.readings)
   if (!encoder) {
     for (const t of trees) t.readings = summaries.get('task/'+t.task.id) || []

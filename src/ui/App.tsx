@@ -11,9 +11,7 @@ import { useSource } from './useSource.ts'
 import { useDirections } from './useDirections.ts'
 import { SideEvidence, SideScope } from './SideChats.tsx'
 import { Directions, RouteExport, type RouteProps } from './Directions.tsx'
-import { buildRouteMap, taskTrees } from '../core/routeMap.ts'
-import { TopicEncoder } from '../core/topicEncoder.ts'
-import topicWeights from '../../assets/topics.bin'
+import { createRouteProjection } from '../core/routeProjection.ts'
 import type { RoutePosition } from './RouteTree.tsx'
 import { Solutions } from './Solutions.tsx'
 import type { Reference } from '../core/directionFacts.ts'
@@ -31,7 +29,7 @@ import { FailureReview } from './FailureReview.tsx'
 import { BranchNotes, NoteEditor, type Notes } from './BranchNotes.tsx'
 import { CheckDialog, Knowledge } from './Knowledge.tsx'
 import { KnowledgeGoals, KnowledgeNav } from './KnowledgeGoals.tsx'
-import { knowledgeMap, knowledgeReport } from '../core/knowledge.ts'
+import { knowledgeReport } from '../core/knowledge.ts'
 import { MessageTree, type ChatMemory } from './Conversation.tsx'
 import { conversation, conversationReport } from '../core/conversation.ts'
 import { Terms } from './Terms.tsx'
@@ -51,7 +49,6 @@ function BuildNotice() {
     <CircleAlert size={15}/><span>本页 {ATLAS_VERSION}，本机已安装 {installed}。请关闭此标签页，在 Codex 设置中重启 agentatlas MCP，再打开 AgentAtlas。</span>
   </div> : null
 }
-const topicModel = new TopicEncoder(topicWeights)
 const views = [
   { key: 'directions', title: '路线树', icon: GitFork },
   { key: 'tree', title: '执行树', icon: Workflow },
@@ -89,6 +86,7 @@ export function App({ recover }: { recover: boolean }) {
   const { session, start, end, entries, warnings } = source.segment
   const waiting = source.waiting
   const demo = session.source === 'demo' && !waiting
+  const placeholder = demo && source.loading
   const [view, setView] = useState<View>('directions')
   const routes = view === 'directions'
   const [routeSearch, searchRoutes] = useState(false)
@@ -148,7 +146,7 @@ export function App({ recover }: { recover: boolean }) {
   const goalKnowledge = view === 'knowledge' && !detailed
   const overviewView = routes || messages || goalCanvas || goalKnowledge
   const player = useReplay(entries, identity, !!modal || project != null || !!pin || wide || routes)
-  const book = useDirections(source, player.visible, overviewView && !waiting && project == null, player.replaying)
+  const book = useDirections(source, player.visible, overviewView && !waiting && !placeholder && project == null, player.replaying)
   const overviewKey = session.id + '/' + book.sides.filter
   const topicScroll = useMemo(() => new Map<string,number>(), [overviewKey])
   const chatMemory = useMemo<ChatMemory>(() => ({ expanded:new Set() }), [overviewKey])
@@ -164,10 +162,11 @@ export function App({ recover }: { recover: boolean }) {
   const place = position.session === session.id ? position : {}
   const annotation = reviewReady && !place.auto ? source.segment.review : undefined
   const all = place.all ?? !demo
-  const grouping = place.raw || demo ? undefined : topicModel
-  const routeMap = useMemo(() => routes && !summary && all && book.map ? buildRouteMap(book.map, session.title, annotation,grouping) : undefined,
-    [book.map, routes, summary, all, session.title, annotation,grouping])
-  const knowledge = useMemo(() => goalKnowledge && book.map && knowledgeMap(book.map, annotation,grouping) || undefined, [goalKnowledge,book.map,annotation,grouping])
+  const grouping = place.raw ? undefined : source.topicModel
+  const projection = useMemo(() => book.map ? createRouteProjection(book.map, session.title, annotation, grouping) : undefined,
+    [book.map, session.title, annotation, grouping])
+  const routeMap = routes && !summary && all ? projection?.routeMap : undefined
+  const knowledge = goalKnowledge ? projection?.knowledge : undefined
   // Base ownership on the unfiltered topic. A search result or a shared
   // facet in another thread must not move a personal rating between files.
   const topicSides = useMemo(() => {
@@ -181,13 +180,20 @@ export function App({ recover }: { recover: boolean }) {
   }, [knowledge,selectedSide,book.sides.sessions])
   const sideRatings = useMemo(() => new Map([...new Set(topicSides.values())].map(s => [s.id, marksFor(savedMarks,s)])), [savedMarks,topicSides])
   const chat = useMemo(() => messages && book.map ? conversation(book.map) : undefined, [messages,book.map])
-  const tasks = useMemo(() => routes && !summary && !all && book.map ? taskTrees(book.map,grouping) : [], [routes,book.map,summary,all,grouping])
+  const tasks = routes && !summary && !all && projection ? projection.tasks : []
   const latestTask = tasks.find(t => t.latest) || tasks.at(-1)
   const solutions = tasks.find(t => t.routes.some(r => r.id === method)) || tasks.find(t => t.task.id === routeId) || latestTask
   const task = solutions?.task || book.map?.current
-  const atlas = useMemo(() => buildAtlas(player.visible, session, edits, terms, checks), [player.visible, session, edits, terms, checks])
-  const { nodes, concepts, byEntry } = atlas
-  const defaultNode = source.fromStart && !player.replaying ? (nodes[1] || nodes[0]).id :
+  // Route and conversation views don't need the operation tree or concept index.
+  // Keep one lazy snapshot so an evidence click and its inspector share the work.
+  const getAtlas = useMemo(() => {
+    let value: ReturnType<typeof buildAtlas> | undefined
+    return () => value ??= buildAtlas(player.visible, session, edits, terms, checks)
+  }, [player.visible, session, edits, terms, checks])
+  const details = !overviewView || goalKnowledge || modal === 'search' ? getAtlas() : undefined
+  const nodes = details?.nodes ?? []
+  const concepts = details?.concepts ?? []
+  const defaultNode = source.fromStart && !player.replaying ? (nodes[1] || nodes[0])?.id :
     source.live && !player.replaying && source.watch ? nodes.at(-1)?.id : mainChoice(nodes, demo)
   const node = nodes.find(n => n.id === chosen) || nodes.find(n => n.id === defaultNode) || nodes[0]
   const concept = concepts.find(c => c.id === conceptId) || concepts.find(c => c.id.startsWith('term:')) ||
@@ -203,7 +209,7 @@ export function App({ recover }: { recover: boolean }) {
   const away = watching && (goalCanvas ? !!execution.task : node?.id !== nodes.at(-1)?.id)
   const latest = () => { setChosen(undefined); tab('overview'); record(undefined); compare(undefined); filterBy([]); locateStage({}) }
   const toggleWatch = () => {
-    if (source.watch) setChosen(node?.id)
+    if (source.watch) setChosen(node?.id ?? chosen ?? getAtlas().nodes.at(-1)?.id)
     else latest()
     source.follow(!source.watch)
   }
@@ -259,7 +265,7 @@ export function App({ recover }: { recover: boolean }) {
   const returnPoint = () => ({ view, complete, inspecting, concept:concept?.id, search:routeSearch,
     label: routes ? routeMap ? '全程路线树' : '路线树' : messages ? '对话树' : goalCanvas ? '目标画布' : '知识边界' })
   const goEvidence = (e: Entry) => {
-    const n = byEntry.get(e.id)
+    const n = getAtlas().byEntry.get(e.id)
     if (view === 'knowledge' && detailed) rememberFrom(returnPoint())
     if (n) { filterBy([]); changeView('tree'); showOperations(true); show(n.id, 'evidence', e.id) }
   }
@@ -387,7 +393,7 @@ export function App({ recover }: { recover: boolean }) {
         if (destination.detail === 'knowledge') technical(true)
         if (destination.detail === 'search') openModal('search')
       } else if (!destination.concept) changeView('knowledge')
-      else if (concepts.some(c => c.id === destination.concept)) goConcept(destination.concept)
+      else if (getAtlas().concepts.some(c => c.id === destination.concept)) goConcept(destination.concept)
       else notify('记录已变化，当前片段未找到该概念。')
     }
     locate(undefined)
@@ -401,7 +407,7 @@ export function App({ recover }: { recover: boolean }) {
       return
     }
     if (!player.current) return
-    const n = byEntry.get(player.current.id)
+    const n = getAtlas().byEntry.get(player.current.id)
     setChosen(n?.id)
     if (view === 'knowledge' && detailed) setConcept(n?.concepts[0])
     tab('overview'); record(undefined)
@@ -473,6 +479,7 @@ export function App({ recover }: { recover: boolean }) {
     closeSearch: () => searchRoutes(false), chosen: routeId, select: id => { selectRoute(id); selectMethod(undefined) },
   }
   const pending = source.catalog.threadState === 'pending'
+  if (placeholder) return <div className="loading"><LoaderCircle className="spin" />正在读取本机记录…</div>
   return <BranchNotes.Provider value={notes}><main className={`app ${wide ? 'focus-mode' : ''} ${inspecting && view !== 'journal' && project == null && hasEvents ? 'inspecting' : ''}`}
     onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); drag(true) } }}
     onDragLeave={e => { if (!e.relatedTarget) drag(false) }}
@@ -554,6 +561,8 @@ export function App({ recover }: { recover: boolean }) {
     }}/>}
     {source.error && <div className="banner danger" role="alert"><CircleAlert size={15} />{source.error}
       <button className="icon small" aria-label="关闭错误提示" onClick={() => source.setError('')}><X /></button></div>}
+    {!waiting && !demo && !source.topicModel && project == null && (routes || goalKnowledge) &&
+      <div className="banner" role="status"><CircleAlert size={15} />主题模型读取失败，暂按原任务显示。重新打开会话可重试。</div>}
     {project == null && view === 'knowledge' && !waiting && <KnowledgeNav detailed={detailed} back={back} change={layer} session={selectedSide || session} total={book.sides.onlySide ? undefined : concepts.length}
       sideScope={book.sides.onlySide ? '仅看侧聊' : book.sides.streams.length ? '含侧聊' : undefined}
       project={session.source === 'codex' ? () => {
@@ -588,14 +597,14 @@ export function App({ recover }: { recover: boolean }) {
           </div>}
         </Blank> : hasEvents && routes ? summary ? <Directions key={overviewKey} {...routeProps} /> :
           <Solutions key={overviewKey} {...routeProps} tree={solutions} method={method} selectMethod={selectMethod}
-            tasks={tasks} latestTask={latestTask} canMerge={!demo} conversation={() => changeView('messages')}
+            tasks={tasks} latestTask={latestTask} canMerge={!!source.topicModel} conversation={() => changeView('messages')}
             routeMap={routeMap} position={place} move={next => move({ ...next, session: session.id })}
             reviewAvailable={reviewReady && !!source.segment.review}
             reviewError={reviewReady ? source.segment.reviewError : undefined} /> : hasEvents ? <>
           {goalCanvas ? <ExecutionView book={book} position={execution} move={locateStage} reveal={reveal} open={inspecting}
             inspect={inspect} mini={settings.mini} wide={wide} expand={expand} reset={fullRoute} /> : view === 'tree' && <>
             <Tree key={identity} nodes={nodes} focus={node?.id} select={goNode} relation={link} filter={filter} minimap={settings.mini} compare={pin} wide={wide} expand={expand} />
-            {inspecting && node && <Inspector key={node.id} atlas={atlas} node={node} detail={detail} tab={tab} close={hide}
+            {inspecting && node && <Inspector key={node.id} atlas={getAtlas()} node={node} detail={detail} tab={tab} close={hide}
               select={id => { filterBy([]); goNode(id) }} concept={goConcept} onCompare={startCompare} revisit={() => openModal('revisit')}
               compareWith={id => { compare(undefined); setPair([id, node.id]); openModal('compare') }}
               relation={() => link(node.id)} initial={highlight} review={review} annotate={() => openModal('note')} jump={e => step(entries.indexOf(e))} />}
@@ -612,12 +621,12 @@ export function App({ recover }: { recover: boolean }) {
             if (id !== topic) { rememberConcept(); setTopic(id) }
           }} marks={marks} mark={mark} topicSides={topicSides} sideRatings={sideRatings} reveal={reveal} details={side => layer(true,side)}
             concepts={concepts} concept={goConcept} scroll={topicScroll} reset={fullRoute}/>}
-          {view === 'knowledge' && detailed && <Knowledge atlas={atlas} current={concept} select={goConcept} marks={marks} update={mark} evidence={goEvidence} terms={() => openModal('terms')}
+          {view === 'knowledge' && detailed && <Knowledge atlas={getAtlas()} current={concept} select={goConcept} marks={marks} update={mark} evidence={goEvidence} terms={() => openModal('terms')}
             linkChecks={candidates.length ? () => openModal('checks') : undefined} back={back} memory={conceptViews}
             close={hide} open={inspecting} people={people} setPeople={value => {
               if (value !== people) { rememberConcept(); setPeople(value) }
             }} />}
-          {view === 'journal' && <Journal key={identity} fromStart={source.fromStart} entries={player.visible} atlas={atlas} select={goEvidence} review={review} concept={goConcept} jump={e => step(entries.indexOf(e))} seek={player.replaying} />}
+          {view === 'journal' && <Journal key={identity} fromStart={source.fromStart} entries={player.visible} atlas={getAtlas()} select={goEvidence} review={review} concept={goConcept} jump={e => step(entries.indexOf(e))} seek={player.replaying} />}
           {!wide && !scopedCanvas && (player.replaying || !messages && !goalKnowledge) && <Replay entries={entries} player={player} follow={source.watch} live={source.live} away={away} onWatch={away ? latest : toggleWatch} />}
           {pin && <div className="compare-hint floating"><GitCompareArrows size={16} />请选择另一个节点，与 {nodes.find(n => n.id === pin)?.label} 对比
             <button className="icon small" aria-label="取消对比" onClick={() => compare(undefined)}><X /></button></div>}
@@ -649,19 +658,19 @@ export function App({ recover }: { recover: boolean }) {
       else delete next[node.id]
       saveNotes(next); close(); tab('overview')
     }} />}
-    {modal === 'terms' && <Terms list={terms} session={session} entries={player.visible} atlas={atlas} initial={concept?.id} close={close} store={storeTerms} />}
-    {modal === 'checks' && concept && <CheckDialog key={concept.id} atlas={atlas} candidates={candidates} concept={concept} close={close}
+    {modal === 'terms' && <Terms list={terms} session={session} entries={player.visible} atlas={getAtlas()} initial={concept?.id} close={close} store={storeTerms} />}
+    {modal === 'checks' && concept && <CheckDialog key={concept.id} atlas={getAtlas()} candidates={candidates} concept={concept} close={close}
       store={selected => { saveChecks(associate(checks, concept.id, candidates.map(e => e.id), selected)); close() }} />}
-    {modal === 'search' && <FindDialog atlas={atlas} entries={player.visible} close={close} select={id => { filterBy([]); goNode(id) }} concept={goConcept} evidence={goEvidence} />}
-    {modal === 'failures' && <FailureReview atlas={atlas} entries={player.visible} initial={failureId} close={close}
+    {modal === 'search' && <FindDialog atlas={getAtlas()} entries={player.visible} close={close} select={id => { filterBy([]); goNode(id) }} concept={goConcept} evidence={goEvidence} />}
+    {modal === 'failures' && <FailureReview atlas={getAtlas()} entries={player.visible} initial={failureId} close={close}
       go={e => { close(); goEvidence(e) }} />}
     {modal === 'relation' && node?.link && <RelationDialog node={node} nodes={nodes} close={close} manual={!!edits[node.id]}
       store={value => { const next = { ...edits }; if (value) next[node.id] = value; else delete next[node.id]; correct(next) }} />}
     {modal === 'revisit' && node && <Revisit node={node} title={session.title} close={close} />}
-    {modal === 'compare' && left && right && <Compare a={left} b={right} atlas={atlas} close={close} change={(a,b) => setPair([a.id, b.id])} />}
+    {modal === 'compare' && left && right && <Compare a={left} b={right} atlas={getAtlas()} close={close} change={(a,b) => setPair([a.id, b.id])} />}
     {modal === 'export' && (routes || chat || knowledge || scopedCanvas ? <RouteExport book={book} tree={solutions} routeMap={routeMap} close={close} toast={notify}
       digest={chat ? {title:'对话树',file:'messages',text:conversationReport(chat,book.scope)} :
         knowledge ? {title:'目标知识',file:'knowledge',text:knowledgeReport(knowledge,book.scope)} : undefined}/> :
-      <Export segment={source.segment} atlas={atlas} marks={marks} cursor={player.index} close={close} toast={notify} />)}
+      <Export segment={source.segment} atlas={getAtlas()} marks={marks} cursor={player.index} close={close} toast={notify} />)}
   </main></BranchNotes.Provider>
 }

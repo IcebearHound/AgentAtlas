@@ -1,7 +1,6 @@
 .map-wrap{background:var(--canvas)}
 .viewport{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:none;
-  background-image:radial-gradient(circle,var(--dots) 1px,transparent 1.18px);
-  background-size:var(--dot) var(--dot);background-position:var(--dx) var(--dy)}
+  background-image:radial-gradient(circle,var(--dots) 1px,transparent 1.18px)}
 .viewport.grabbing,.viewport.grabbing *{cursor:grabbing!important}
 .viewport.pan .world,.viewport.holding .world{pointer-events:none}
 .world{position:absolute;width:1px;height:1px;left:0;top:0;transform-origin:0 0}

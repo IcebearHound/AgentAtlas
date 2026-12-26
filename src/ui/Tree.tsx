@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { hierarchy, tree } from 'd3-hierarchy'
 import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleDot, CircleMinus, CirclePause, CircleX, Clock3, Columns3, GitFork, ListTree, Maximize2, PenLine, Plus, Rows3, Workflow } from 'lucide-react'
 import { duration, isAction, type Branch, type NodeStatus } from '../core/types.ts'
@@ -31,9 +31,9 @@ function wire(p: Box, c: Box, horizontal: boolean) {
 }
 
 const statusIcons = { passed: CircleCheck, failed: CircleX, observed: CircleDot, active: CircleDot, stopped: CirclePause, proposal: CircleMinus }
-function BranchCard({ n, selected, highlight, horizontal, count, collapsed, toggle, compare, select, dim }: {
+const BranchCard = memo(function BranchCard({ n, selected, highlight, horizontal, count, collapsed, toggle, compare, select, dim }: {
   n: Branch; selected: boolean; highlight: boolean; horizontal: boolean; count: number; collapsed: boolean
-  toggle: () => void; compare: boolean; select: Props['select']; dim: boolean
+  toggle: (id: string) => void; compare: boolean; select: Props['select']; dim: boolean
 }) {
   const Icon = branchIcon(n)
   const name = useBranchName()(n)
@@ -63,9 +63,9 @@ function BranchCard({ n, selected, highlight, horizontal, count, collapsed, togg
     {!n.isRoot && <i className="pin pin-in" />}
     {count > 0 && <><i className="pin pin-out" />
       <button className={`toggle-node ${collapsed ? 'closed' : ''}`} title={collapsed ? '展开后续节点' : '收起后续节点'} aria-label={`${collapsed ? '展开' : '收起'} ${name} 的后续节点`}
-        onClick={toggle}>{collapsed ? <><Plus size={11} />{count}</> : <ChevronDown size={12} style={{ transform: horizontal ? 'rotate(-90deg)' : '' }} />}</button></>}
+        onClick={() => toggle(n.id)}>{collapsed ? <><Plus size={11} />{count}</> : <ChevronDown size={12} style={{ transform: horizontal ? 'rotate(-90deg)' : '' }} />}</button></>}
   </div>
-}
+})
 
 export function Tree({ nodes, focus, select, relation, filter, minimap, compare, wide, expand }: Props) {
   const name = useBranchName()
@@ -193,11 +193,11 @@ export function Tree({ nodes, focus, select, relation, filter, minimap, compare,
       })}
       {endRow < rows.length && <div style={{ height: (rows.length - endRow) * stride }} />}
     </div> : <Canvas size={size} items={boxes} identity={`${nodes[0]?.session}${horizontal}${filter.join()}${paged && !all ? first : 'all'}`}
-      focus={focus} minimap={minimap} top={paged ? 66 : 52} bottom={size.height < 600 ? 48 : 65}>
-      {(items, zoom, visible) => {
+      focus={focus} minimap={minimap} top={paged ? 66 : 52} bottom={size.height < 600 ? 48 : 65} compactBelow={.28}>
+      {(items, compact, visible) => {
         const map = new Map(items.map(b => [b.id, b]))
         const drawn = items.filter(visible)
-        if (items.length >= 120 && zoom < .28) return <svg className="edges compact-map" width="1" height="1" aria-label="远距概览">
+        if (items.length >= 120 && compact) return <svg className="edges compact-map" width="1" height="1" aria-label="远距概览">
           {drawn.map(b => {
             const node = byId.get(b.id)!
             const p = node.link && map.get(node.link.parent)
@@ -235,7 +235,7 @@ export function Tree({ nodes, focus, select, relation, filter, minimap, compare,
             const node = byId.get(b.id)!
             return <div className="map-pos" style={{ left: b.x - b.w / 2, top: b.y - b.h / 2, width: b.w, height: b.h, zIndex: focus === b.id ? 3 : 2 }} key={b.id}>
               <BranchCard n={node} selected={focus === b.id} highlight={path.has(b.id)} horizontal={horizontal}
-                count={children.get(b.id)?.length ?? 0} collapsed={collapsed.has(b.id)} toggle={() => toggle(b.id)} compare={compare === b.id}
+                count={children.get(b.id)?.length ?? 0} collapsed={collapsed.has(b.id)} toggle={toggle} compare={compare === b.id}
                 select={select} dim={!!filter.length && !filter.includes(node.status) && !node.isRoot} />
             </div>
           })}

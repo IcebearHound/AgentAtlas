@@ -1,6 +1,7 @@
 import { App } from '@modelcontextprotocol/ext-apps'
 import { BUILD_KEY, PACKET_KEY, READ_TOOL, type PanelPacket, type PanelRequest } from '../core/panel.ts'
 import type { Response as AtlasResponse } from '../core/types.ts'
+import { decodeBase64 } from './base64.ts'
 
 declare const ATLAS_VERSION: string
 
@@ -49,7 +50,7 @@ export async function readPanel(request: PanelRequest): Promise<AtlasResponse> {
   const chunks: ArrayBuffer[] = []
   for (;;) {
     if (!('gzip' in packet)) throw new Error('面板数据不完整，请重新打开记录。')
-    chunks.push(Uint8Array.from(atob(packet.gzip), c => c.charCodeAt(0)).buffer)
+    chunks.push(decodeBase64(packet.gzip).buffer)
     if (!packet.next) break
     packet = await call(app, { method: 'continue', cursor: packet.next })
   }

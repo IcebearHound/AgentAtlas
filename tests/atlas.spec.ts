@@ -63,6 +63,62 @@ async function demo(page: Page) {
 const action = (p:Page,name:string) => p.getByRole('button',{name,exact:true})
 const title = (p: Page, text:string) => p.getByRole('heading',{name:text,exact:true})
 
+test('the first picker scans once and searches beyond its mounted rows without loading the model', async ({page}) => {
+  const requests: string[] = []
+  page.on('request', r => {
+    if (r.url().endsWith('/topics.bin')) requests.push('model')
+    if (r.url().endsWith('/api')) requests.push(r.postDataJSON().method)
+  })
+  await page.route('**/api', async route => {
+    if (route.request().postDataJSON().method !== 'catalog') return route.continue()
+    const sessions = Array.from({length:500}, (_,i) => ({
+      id:'session-'+i, thread:'thread-'+i, title:'缓存诊断 '+i, project:'atlas', cwd:'D:/atlas',
+      updated:Date.now(), source:'codex', size:800,
+    }))
+    await route.fulfill({json:{data:{connected:true, unavailable:0, sessions}}})
+  })
+  await page.goto(address)
+  await expect(page.locator('.project-list button').first()).toContainText('500')
+  const rows = page.locator('.session-row')
+  const first = await rows.count()
+  expect(first).toBeGreaterThan(0)
+  expect(first).toBeLessThan(500)
+  await page.locator('.session-scroll').evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect(rows.nth(first)).toBeAttached()
+  await page.getByPlaceholder('搜索项目、对话标题或会话 ID').fill('thread-499')
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('缓存诊断 499')
+  expect(requests).toEqual(['catalog'])
+})
+
+test('model loading overlaps the first segment, retries on reopen, and stays shared between sessions', async ({page}) => {
+  let loads = 0
+  let release!: () => void
+  const barrier = new Promise<void>(done => { release = done })
+  await page.route('**/api', async route => {
+    if (route.request().postDataJSON().method === 'segment') await barrier
+    await route.continue()
+  })
+  await page.route('**/topics.bin', async route => {
+    if (++loads === 1) return route.fulfill({contentType:'application/octet-stream',body:'incomplete'})
+    await route.continue()
+  })
+  try {
+    await page.goto(address+'/?session=live')
+    await expect.poll(() => loads).toBe(1)
+  } finally { release() }
+  await expect(page.getByRole('status')).toContainText('主题模型读取失败')
+  await expect(page.locator('.branch-option')).toHaveCount(2)
+  await expect(action(page,'AI 合并同类路线')).toHaveCount(0)
+  for (const name of ['缓存优化的另一个方案','当前缓存可见性对话']) {
+    await page.getByTestId('switch').click()
+    await page.locator('.session-row').filter({hasText:name}).click()
+    await expect(page.getByTestId('switch')).toHaveText(name)
+    await expect(action(page,'AI 合并同类路线')).toHaveAttribute('aria-pressed','true')
+  }
+  expect(loads).toBe(2)
+})
+
 test('demo: titles, failed evidence, patch, comparison, relation correction and prompt preparation',async({page})=>{
   await demo(page)
   await expect(title(page,'按快照隔离缓存')).toBeVisible()
@@ -682,6 +738,12 @@ test('local observer does not serve files or session content to cross-origin cli
   expect(deniedCross.status()).toBe(403)
   const unknown=await request.post(address+'/api',{headers:{origin:address,'x-agentatlas':'local'},data:{method:'segment',id:live}})
   expect(unknown.status()).toBe(400)
+  expect(unknown.headers()['cache-control']).toBe('no-store')
+  const weights=await request.get(address+'/topics.bin')
+  expect((await weights.body()).equals(await readFile('assets/topics.bin'))).toBe(true)
+  const headers={'if-none-match':weights.headers().etag}
+  expect((await request.get(address+'/topics.bin',{headers})).status()).toBe(304)
+  expect((await request.get(address+'/app.js',{headers})).status()).toBe(200)
   expect((await request.get(address+'/worker.cjs')).status()).toBe(404)
 })
 test('time axis snaps to the earlier evidence, direct wire clicks and measured deltas work',async({page})=>{

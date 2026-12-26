@@ -1,7 +1,7 @@
 import type { Direction, DirectionMap } from './directions.ts'
 import type { Reference, Statement } from './directionFacts.ts'
 import { brief } from './types.ts'
-import { buildRouteMap, flattenRoutes, goalName, verdict, type Citation, type RouteNode, type RouteReview } from './routeMap.ts'
+import { buildRouteMap, flattenRoutes, goalName, verdict, type Citation, type RouteMap, type RouteNode, type RouteReview } from './routeMap.ts'
 import { similar, statementLabel, statements, type Point } from './narrative.ts'
 import { anchors, promiseCue } from './directionText.ts'
 import type { TopicEncoder } from './topicEncoder.ts'
@@ -104,8 +104,7 @@ function addInsight(topic:Topic, insight:Insight) {
 // For multi-goal conversations the question is the named feature/problem,
 // not a global category such as "performance". Use the same per-stream
 // readings as the route tree, retaining the original citation on every line.
-function byQuestion(map:DirectionMap, review?:RouteReview, model?:TopicEncoder) {
-  const routes = buildRouteMap(map,map.top,review,model)
+function byQuestion(routes:RouteMap, review?:RouteReview) {
   const reviewed = new Map((review?.roots || []).map(r=>[r.id,readReview(r)]))
   const gaps = new Set(routes.missing.filter(m=>!m.group).map(m=>'goal/'+m.id))
   const methods = new Map(flattenRoutes(routes.roots).map(n=>[n.id,n]))
@@ -196,20 +195,23 @@ function belongs(p:Point,r:Reading,node?:RouteNode) {
     (!p.topic && p.kind!=='observation' && r.points.length<5)
 }
 
-export function knowledgeMap(map: DirectionMap, review?: RouteReview, model?:TopicEncoder): KnowledgeMap {
+export function knowledgeMap(map: DirectionMap, review?: RouteReview, model?:TopicEncoder, full?:()=>RouteMap): KnowledgeMap {
   const first = map.goals.find(g => !g.side && g.request) || map.goals.find(g => g.request)
   const goal = first?.request
   const title = first ? first.title : map.top
   const outline = explicitQuestions(map, review?.through)
   const other = outline ? { ...map, goals: outline.remaining } : map
-  const inferred = inferredTopics(other, title, review, model)
+  // An explicit outline consumes some goals. Its remaining subset must not
+  // inherit methods or outcomes from the complete conversation.
+  const routes = !outline && full ? full : () => buildRouteMap(other,other.top,review,model)
+  const inferred = inferredTopics(other, title, routes, review)
   return { goal, title: outline?.title || title, reviewed: inferred.reviewed, topics: outline
     ? [...outline.topics.map(order), ...inferred.topics, ...outline.sides.map(order)] : inferred.topics }
 }
 
-function inferredTopics(map: DirectionMap, title: string, review?: RouteReview, model?:TopicEncoder) {
+function inferredTopics(map: DirectionMap, title: string, routes:()=>RouteMap, review?: RouteReview) {
   if (review || map.goals.length>1) {
-    const topics = byQuestion(map,review,model)
+    const topics = byQuestion(routes(),review)
     if (topics.length) return {topics,reviewed:review?.roots.length||0}
   }
   const topics = new Map<string, Topic>()
@@ -258,7 +260,7 @@ function inferredTopics(map: DirectionMap, title: string, review?: RouteReview, 
   const one = map.goals.length===1 && map.goals[0]
   const generic = active.every(t=>(t.ratingId || t.id).startsWith('goal/'))
   if (one && one.request && (generic || one.facts.some(f=>f.type==='request' || f.type==='choice'))) {
-    const direct = byQuestion(map,review,model)
+    const direct = byQuestion(routes(),review)
     if (generic && direct.some(t=>t.insights.some(i=>i.kind==='knowledge' || i.basis==='后续反馈'))) {
       if (direct.length===1) direct[0].ratingId='goal/'+one.id
       return {topics:direct,reviewed:0}

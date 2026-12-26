@@ -38,7 +38,7 @@ export function useDirections(source: Source, visible: Entry[], enabled: boolean
         cache.current = { id, pages: [...pages], error }
         setHistory(cache.current)
       }
-      update()
+      if (cache.current.error || pages.length !== cache.current.pages.length) update()
       try {
         while (current && offset < start) {
           const part = await earlierDirections(session, offset, start)
@@ -64,7 +64,7 @@ export function useDirections(source: Source, visible: Entry[], enabled: boolean
   const mainSkipped = warnings.invalid + warnings.oversized + pages.reduce((n,p) => n + p.skipped, 0)
   const skipped = (sides.onlySide ? 0 : mainSkipped) + sides.streams.reduce((n,s) => n + s.skipped, 0)
   // Don't join disjoint parts into a story while the intervening pages are missing.
-  const older = useMemo(() => end === start && !sides.onlySide ? pages.flatMap(p => p.facts) : noFacts, [end, start, pages, sides.onlySide])
+  const older = useMemo(() => end === start && start > 0 && !sides.onlySide ? pages.flatMap(p => p.facts) : noFacts, [end, start, pages, sides.onlySide])
   const tail = useMemo(() => {
     if (!enabled || sides.onlySide) return noFacts
     const facts = indexDirections(visible)

@@ -41,9 +41,11 @@ export const ACTIONS: Record<Action, [string, LucideIcon]> = {
 export const masteryKeys = Object.keys(MASTERY) as Mastery[]
 export const statusKeys = Object.keys(STATUS) as NodeStatus[]
 export const levels = Object.keys(LEVELS) as EvidenceLevel[]
+let clockFormat: Intl.DateTimeFormat | undefined
 export function formatTime(t?: number) {
   if (t == null) return '—'
-  return new Date(t).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  clockFormat ??= new Intl.DateTimeFormat('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return clockFormat.format(t)
 }
 export function shortDate(n: number) {
   const d = new Date(n), now = new Date()

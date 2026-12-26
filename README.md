@@ -74,9 +74,9 @@ npm start -- --open
 ```sh
 npm run verify
 npm run package
-npm run test:codex -- release/AgentAtlas-0.0.8-codex.zip
+npm run test:codex -- release/AgentAtlas-0.0.9-codex.zip
 npm run test:portable
-node scripts/test-extension.mjs release/AgentAtlas-0.0.8.vsix
+node scripts/test-extension.mjs release/AgentAtlas-0.0.9.vsix
 ```
 
 - `verify` 执行类型检查、核心测试、构建与 Playwright 端到端用例。Windows 优先使用已安装的 Chrome 或 Edge。没有可用浏览器时先运行 `npx playwright install chromium`，或用 `BROWSER_CHANNEL` 指定通道。

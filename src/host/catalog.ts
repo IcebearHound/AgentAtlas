@@ -9,14 +9,33 @@ import { base, brief, projectKey, type Catalog, type Session } from '../core/typ
 export const codexHome = () => process.env.CODEX_HOME || join(homedir(), '.codex')
 export const ID = (value: string) => createHash('sha1').update(value).digest('base64url').slice(0, 22)
 export type Located = { path: string; session: Session; key: string; identity: string }
-async function findSessions(dir: string, depth = 0): Promise<string[]> {
-  if (depth > 5) return []
+// Limit open files and in-flight requests even for years of daily folders.
+async function each(paths: string[], visit: (path: string, index: number) => Promise<void>) {
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(10, paths.length) }, async () => {
+    while (next < paths.length) {
+      const i = next++
+      await visit(paths[i], i)
+    }
+  }))
+}
+async function findSessions(root: string): Promise<string[]> {
   const files: string[] = []
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name)
-    if (entry.isSymbolicLink()) continue
-    if (entry.isDirectory()) files.push(...await findSessions(path, depth + 1).catch(() => []))
-    else if (entry.isFile() && /^rollout-.*\.jsonl$/i.test(entry.name)) files.push(path)
+  let dirs = [root]
+  for (let depth = 0; dirs.length && depth <= 5; depth++) {
+    const children: string[] = []
+    await each(dirs, async dir => {
+      const entries = await readdir(dir, { withFileTypes: true }).catch(error => {
+        if (dir === root) throw error
+        return []
+      })
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) continue
+        if (entry.isDirectory()) children.push(join(dir, entry.name))
+        else if (entry.isFile() && /^rollout-.*\.jsonl$/i.test(entry.name)) files.push(join(dir, entry.name))
+      }
+    })
+    dirs = children
   }
   return files
 }
@@ -33,15 +52,16 @@ export async function readPart(path: string, offset: number, length: number) {
     return buf.subarray(0, read)
   } finally { await file.close() }
 }
-async function titles(root: string) {
-  const path = join(root, 'session_index.jsonl')
-  const size = (await stat(path)).size
+async function titles(path: string, size: number) {
   const buf = await readPart(path, Math.max(0, size - 8 * 1024 * 1024), Math.min(8 * 1024 * 1024, size))
   const map = new Map<string, string>()
   for (const line of buf.toString('utf8').split('\n')) {
     const { id, thread_name } = parseObject(line)
-    if (str(id) && str(thread_name)) map.set(str(id), brief(userText(str(thread_name)), 140))
+    if (str(id) && str(thread_name)) map.set(str(id), str(thread_name))
   }
+  // Renames append another row. Sanitize only the winning title per thread;
+  // the cached map never retains unfiltered text.
+  for (const [id, title] of map) map.set(id, brief(userText(title), 140))
   return map
 }
 // Session metadata usually precedes a very large base_instructions string. Read only its prefix.
@@ -54,12 +74,19 @@ async function locate(path: string, archived: boolean, names: Map<string, string
   const { size, mtimeMs, dev, ino, birthtimeMs } = await stat(path)
   const identity = [dev, ino, birthtimeMs].join(':')
   const updated = Math.floor(mtimeMs)
-  if (prev && prev.identity === identity && (prev.session.size < size || prev.session.size === size && prev.session.updated === updated)) {
-    return { ...prev, session: { ...prev.session, updated, size, title: names.get(prev.session.thread || '') || prev.session.title } }
+  if (prev?.session.source === 'codex' && prev.identity === identity &&
+      (prev.session.size < size || prev.session.size === size && prev.session.updated === updated)) {
+    const title = names.get(prev.session.thread || '') || prev.session.title
+    if (prev.session.size === size && title === prev.session.title) return prev
+    return { ...prev, session: { ...prev.session, updated, size, title } }
   }
-  const head = (await readPart(path, 0, Math.min(size, 16384))).toString('utf8').split('\n')[0]
+  const bytes = await readPart(path, 0, Math.min(size, 16384))
+  const end = bytes.indexOf(10)
+  const head = bytes.toString('utf8', 0, end < 0 ? bytes.length : end)
   if (!/"type"\s*:\s*"session_meta"/.test(head)) throw new Error('Invalid session header')
-  const payload = obj(parseObject(head).payload)
+  // Most large records end the 16 KiB prefix midway through instructions.
+  // Avoid parsing a known incomplete JSON object (and throwing per file).
+  const payload = head.trimEnd().endsWith('}') ? obj(parseObject(head).payload) : {}
   const thread = str(payload.id) || field(head, 'id') || field(head, 'session_id')
   if (!thread) throw new Error('Missing session ID')
   const cwd = (str(payload.cwd) || field(head, 'cwd')).replace(/^\\\\\?\\/, '')
@@ -88,9 +115,20 @@ export class Library {
   private workspace?: string
   private trace?: string
   private imports = new Map<string, Located>()
+  private index?: { stamp: string; names: Map<string, string> }
   map = new Map<string, Located>()
   constructor(root = codexHome(), workspace?: string, trace?: string) {
     this.root = root; this.workspace = workspace; this.trace = trace
+  }
+
+  private async names() {
+    const path = join(this.root, 'session_index.jsonl')
+    const { dev, ino, birthtimeMs, size, mtimeMs, ctimeMs } = await stat(path)
+    const stamp = [dev, ino, birthtimeMs, size, mtimeMs, ctimeMs].join(':')
+    if (this.index?.stamp === stamp) return this.index.names
+    const names = await titles(path, size)
+    this.index = { stamp, names }
+    return names
   }
 
   /** The path can only originate in the native Open dialog, never in a webview message. */
@@ -116,21 +154,16 @@ export class Library {
     const [paths, past, names] = await Promise.all([
       findSessions(join(this.root, 'sessions')).catch(() => { connected = false; return [] as string[] }),
       archives === true ? findSessions(join(this.root, 'archived_sessions')).catch(() => [] as string[]) : [],
-      titles(this.root).catch(() => new Map<string, string>()),
+      this.names().catch(() => new Map<string, string>()),
     ])
     const old = new Map([...this.map.values()].map(v => [v.path, v]))
     const list: Located[] = []
     let unavailable = 0
     const all = [...paths, ...past]
-    let next = 0
-    const scan = async () => {
-      while (next < all.length) {
-        const i = next++, path = all[i]
-        try { list.push(await locate(path, i >= paths.length, names, old.get(path))) }
-        catch { unavailable++ }
-      }
-    }
-    await Promise.all(Array.from({ length: 10 }, scan))
+    await each(all, async (path, i) => {
+      try { list.push(await locate(path, i >= paths.length, names, old.get(path))) }
+      catch { unavailable++ }
+    })
     list.sort((a, b) => b.session.updated - a.session.updated)
     // A background side-chat poll should neither rescan archives nor invalidate
     // handles held by an open picker. Archived entries are not in its response.

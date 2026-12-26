@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DirectionPage } from '../core/directionFacts.ts'
+import type { AttachedFacts } from '../core/directions.ts'
 import { versionOf, type Catalog, type Session } from '../core/types.ts'
 import { request } from './bridge.ts'
 import type { Source } from './useSource.ts'
@@ -7,6 +8,7 @@ import type { Source } from './useSource.ts'
 interface Indexed { session: Session; pages: DirectionPage[] }
 interface Snapshot { root: string; sessions: Session[]; loaded: Indexed[]; error?: string; pending?: boolean }
 const empty: Snapshot = { root: '', sessions: [], loaded: [] }
+const noStreams: (AttachedFacts & { skipped: number })[] = []
 
 // Keep a separate prefix cache per attached conversation. Only public
 // direction pages are read; raw records are fetched on explicit inspection.
@@ -89,6 +91,7 @@ export function useSideChats(source: Source, active: boolean) {
   const onlySide = !['all','main'].includes(scope)
   const missing = onlySide && snap.root === id && !snap.sessions.some(s=>s.id===scope)
   const streams = useMemo(() => {
+    if (!snap.loaded.length || scope === 'main') return noStreams
     const titles = new Set<string>(), repeated = new Set<string>()
     for (const s of snap.sessions) {
       if (titles.has(s.title)) repeated.add(s.title)

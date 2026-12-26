@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { gzipSync } from 'node:zlib'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
 import { EMPTY_CATALOG, type Catalog, type Response } from '../core/types.ts'
 import type { PanelPacket, PanelRequest } from '../core/panel.ts'
 import { Observer } from './service.ts'
@@ -18,6 +19,7 @@ export function inThread(catalog: Catalog, thread: string | undefined, currentOn
 // Only the calling conversation can resume its short-lived transfer.
 const PART = 512 * 1024
 const LIFETIME = 60_000
+const compress = promisify(gzip)
 export class PanelReader {
   private observer: Observer
   private pending = new Map<string, { rest: string; thread?: string; expires: number }>()
@@ -41,7 +43,9 @@ export class PanelReader {
     }
     const json = JSON.stringify(data)
     if (json.length < 64 * 1024) return { data }
-    return this.part(gzipSync(json, { level: 3 }).toString('base64'), thread)
+    // Keep the stdio event loop available for other requests during compression.
+    const compressed = await compress(json, { level: 3 })
+    return this.part(compressed.toString('base64'), thread)
   }
 
   private part(value: string, thread?: string): PanelPacket {

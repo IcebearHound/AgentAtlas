@@ -119,11 +119,12 @@ function compareOptions(goal: Direction, s: Statement) {
 // turn. Reattach only strong, distinctive matches; otherwise keep the live topic.
 function owner(goals: Direction[], source: Statement, fallback: Direction) {
   if (!source.turn || goals.length < 2) return fallback
+  const candidates = goals.slice(-10, -1).filter(g => !g.ended && g.request?.turn === source.turn)
+  if (!candidates.length) return fallback
   const words = anchors(sentences(source.text).slice(0, 2).join(' '))
   const score = (g: Direction) => [...anchors(g.title)].reduce((sum, w) => sum + (words.has(w) ? /[a-z0-9]/i.test(w) ? 2 : 1 : 0), 0)
   let found = fallback, best = Math.max(3, score(fallback) + 2)
-  for (const g of goals.slice(-10, -1)) {
-    if (g.ended || g.request?.turn !== source.turn) continue
+  for (const g of candidates) {
     const n = score(g)
     if (n > best) { best = n; found = g }
   }

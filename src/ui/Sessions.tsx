@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Archive, ArrowRight, ArrowUpRight, BookOpen, Check, ChevronLeft, ChevronRight, CircleAlert, FileJson, Folder, FolderOpen, Folders, GitFork, HardDrive, Layers3, LoaderCircle, MessageSquare, Network, RefreshCw, Search, Upload, X } from 'lucide-react'
 import { demo } from '../core/demo.ts'
 import { PROJECT_LIMIT, projectHandle, type CheckLinks, type Marks, type Segment, type Session } from '../core/types.ts'
@@ -19,7 +19,11 @@ export function SessionPicker({ source, close, open, upload, project }: {
   const { segment, catalog, archives, scanning, refresh, imports } = source
   const [query, search] = useState('')
   const [chosen, choose] = useState<string>()
-  useEffect(() => { void refresh(archives) }, [])
+  useEffect(() => {
+    // The automatic first-launch picker already has a fresh catalog.
+    if (source.pickFirst) source.showPicker(false)
+    else void refresh(archives)
+  }, [])
   const term = query.trim().toLowerCase()
   const matches = useMemo(() => [...imports, ...catalog.sessions].filter(s => !term ||
     [s.title, s.thread, s.cwd, s.project].some(str => str?.toLowerCase().includes(term))), [term, catalog, imports])
@@ -52,25 +56,46 @@ export function SessionPicker({ source, close, open, upload, project }: {
             <b>{key === 'imports' ? '手动导入' : sessions[0].project}</b><span>{sessions.length}</span>
           </button>)}
       </nav>
-      <div className="session-scroll">
+      <div className="session-scroll" key={JSON.stringify([selected, term])}>
         {selected != null && list[0]?.source === 'codex' &&
           <button className="project-link" title={list[0].cwd} onClick={() => project(selected)}>
             <Network /><span><strong>查看项目总览</strong><small>{list[0].cwd || '未指定项目路径'}</small></span><ArrowRight /></button>}
         {!standalone && !catalog.connected && !scanning && <p className="notice"><HardDrive />未找到本机 Codex 会话。可以导入记录，或在启动前设置 CODEX_HOME。</p>}
         {catalog.unavailable > 0 && <p className="notice"><CircleAlert />有 {catalog.unavailable} 份记录暂时无法读取。</p>}
-        {list.map(s => <button key={s.id} className={`session-row ${s.id === segment.session.id ? 'current' : ''}`}
+        <SessionRows list={list}>{s => <button key={s.id} className={`session-row ${s.id === segment.session.id ? 'current' : ''}`}
           title={`${s.title}\n${s.cwd}\n${s.thread || ''}`} onClick={() => open(s)}>
           <span className="file-icon">{s.archived ? <Archive /> : s.parentThread ? <GitFork /> : <MessageSquare />}</span>
           <span className="grow"><strong>{s.title}</strong><small>{panel && catalog.preferred === s.id && '本对话 · '}{s.project} · {size(s.size)} {s.archived ? '· 已归档' : ''} {s.parentThread ? '· ' + lineageLabel(s) : ''}</small></span>
           {s.id === segment.session.id ? <Check className="check" size={16} /> : null}
           <time>{shortDate(s.updated)}</time>
-        </button>)}
+        </button>}</SessionRows>
         {!list.length && !scanning && <Blank icon={standalone ? FileJson : Search} title={term ? '没有匹配的会话' : '还没有可用会话'}
           hint={standalone ? '离线版可以手动导入 JSONL 或 JSON 快照。要自动识别项目，请使用本地启动器或 VS Code 扩展。' : '可以切换归档范围、导入文件，或先查看示例。'} />}
         {scanning && !list.length && <Blank icon={LoaderCircle} title="正在读取本机索引…" />}
       </div>
     </div>
   </Dialog>
+}
+
+// Search the whole catalog but mount rows in batches as the user scrolls.
+const batch = 60
+function SessionRows({ list, children }: { list: Session[]; children: (s: Session) => ReactNode }) {
+  const [limit, setLimit] = useState(batch)
+  const more = useRef<HTMLButtonElement>(null)
+  const next = () => setLimit(n => n + batch)
+  useEffect(() => {
+    const target = more.current
+    if (!target) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) next()
+    }, { root: target.parentElement, rootMargin: '600px' })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [limit, list.length])
+  return <>
+    {list.slice(0, limit).map(children)}
+    {list.length > limit && <button className="btn" ref={more} onClick={next}>显示更多会话（{limit} / {list.length}）</button>}
+  </>
 }
 
 export function SegmentPicker({ segment, close, jump }: { segment: Segment; close: () => void; jump: (percent: number) => void }) {

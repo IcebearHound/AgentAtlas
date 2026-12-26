@@ -1,8 +1,10 @@
 import type { Catalog, Request, Response } from '../core/types.ts'
+import { decodeBase64 } from './base64.ts'
 
 declare const ATLAS_PANEL: boolean
 type Extra = { method: 'save'; name: string; content: string } | { method: 'copy'; text: string } | { method: 'pick' }
   | { method: 'preferences/read' } | { method: 'preferences/write'; key: string; value: string } | { method: 'preferences/clear' }
+  | { method: 'topics' }
 declare function acquireVsCodeApi(): { postMessage: (message: unknown) => void }
 const api = typeof acquireVsCodeApi !== 'undefined' ? acquireVsCodeApi() : undefined
 export const extension = !!api
@@ -51,6 +53,13 @@ export async function request<T extends Response>(args: Request): Promise<T> {
 export async function currentThread(): Promise<Catalog> {
   if (ATLAS_PANEL) return (await import('./panel.ts')).readPanel({ method: 'current' }) as Promise<Catalog>
   throw new Error('只能在 Codex 面板中定位当前对话。')
+}
+export async function topicWeights() {
+  if (panel || standalone) return decodeBase64(document.getElementById('topics')!.textContent!)
+  if (api) return new Uint8Array(await host<ArrayBuffer>({ method: 'topics' }))
+  const response = await fetch('/topics.bin')
+  if (!response.ok) throw new Error('无法读取主题模型')
+  return new Uint8Array(await response.arrayBuffer())
 }
 export const pick = () => host<string | null>({ method: 'pick' })
 export const caption = (name: string) => api?.postMessage({ id: ++seq, request: { method: 'caption', name } })

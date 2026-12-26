@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as PE, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as PE, type ReactNode } from 'react'
 import { Crosshair, Hand, LocateFixed, Maximize, Minus, MousePointer2, Plus, RotateCcw } from 'lucide-react'
 
 export interface Point { x: number; y: number }
@@ -33,12 +33,22 @@ function bounds(boxes: Box[]) {
 }
 interface CanvasProps {
   size: Bounds; items: Box[]; focus?: string; identity: string
-  children: (items: Box[], z: number, visible: (item: Box) => boolean) => ReactNode
+  children: (items: Box[], compact: boolean, visible: (item: Box) => boolean) => ReactNode
   minimap?: boolean; top?: number; bottom?: number; className?: string; onCanvasClick?: () => void
-  gutter?: number; fitAll?: boolean; initialMin?: number
+  gutter?: number; fitAll?: boolean; initialMin?: number; compactBelow?: number
   memory?: ViewMemory
 }
-export function Canvas({ size, items, focus, identity, children, minimap = true, top = 52, bottom = 65, gutter = 62, fitAll = false, initialMin, className = '', onCanvasClick, memory }: CanvasProps) {
+// Camera motion only changes the wrapper transform, unless a node crosses
+// the overscan boundary or the renderer switches level of detail.
+const allVisible = () => true
+const Scene = memo(function Scene({ items, compact, visible, children }: {
+  items: Box[]; compact: boolean; visible: (item: Box) => boolean; children: CanvasProps['children']
+}) {
+  return children(items, compact, visible)
+}, (a, b) => a.items === b.items && a.children === b.children && a.compact === b.compact &&
+  (a.visible === b.visible || a.items.every(item => a.visible(item) === b.visible(item))))
+
+export function Canvas({ size, items, focus, identity, children, minimap = true, top = 52, bottom = 65, gutter = 62, fitAll = false, initialMin, compactBelow = 0, className = '', onCanvasClick, memory }: CanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const [manual, setManual] = useState<Camera | null>(null)
   const [mouse, setMouse] = useState<'pan' | 'select'>('select')
@@ -62,13 +72,18 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
   }
   const cam = manual || fit(true)
   const camera = useRef(cam)
-  camera.current = cam
+  useLayoutEffect(() => { camera.current = cam }, [cam])
+  // Several wheel events can arrive before React commits the next frame.
+  const navigate = (next: Camera) => {
+    camera.current = next
+    setManual(next)
+  }
   const keys = useRef(new Map<number, Point>())
   const pinch = useRef<{ center: Point; span: number; camera: Camera } | null>(null)
   const space = useRef(false)
   const zoom = (target: number, center: Point = { x: width / 2, y: height / 2 }, old = camera.current, previous = center) => {
     const z = clamp(target, .0001, 2.25)
-    setManual({ z, x: center.x - (previous.x - old.x) * z / old.z, y: center.y - (previous.y - old.y) * z / old.z })
+    navigate({ z, x: center.x - (previous.x - old.x) * z / old.z, y: center.y - (previous.y - old.y) * z / old.z })
   }
   const recenter = (id?: string) => {
     const target = itemsWithOffset.find(item => item.id === id)
@@ -81,7 +96,7 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
   useLayoutEffect(() => {
     const previous = memory?.get(identity)
     setManual(previous?.manual ?? null)
-    move(previous?.offsets ?? {})
+    move(old => previous?.offsets ?? (Object.keys(old).length ? {} : old))
     return () => {
       if (!memory) return
       memory.delete(identity)
@@ -102,11 +117,11 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
     const el = viewport.current!
     const wheel = (e: WheelEvent) => {
       e.preventDefault()
-      const box = el.getBoundingClientRect()
       if (!e.ctrlKey && (e.shiftKey || Math.abs(e.deltaX) > 1)) {
         const c = camera.current
-        setManual({ ...c, x: c.x - (e.shiftKey ? e.deltaY : e.deltaX), y: c.y - (e.shiftKey ? 0 : e.deltaY) })
+        navigate({ ...c, x: c.x - (e.shiftKey ? e.deltaY : e.deltaX), y: c.y - (e.shiftKey ? 0 : e.deltaY) })
       } else {
+        const box = el.getBoundingClientRect()
         const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1)
         zoom(camera.current.z * Math.exp(-delta * (e.ctrlKey ? .009 : .0016)), { x: e.clientX - box.left, y: e.clientY - box.top })
       }
@@ -178,7 +193,7 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
     const scale = d.id ? d.camera.z : 1
     const offset = { x: d.original.x + (point.x - d.start.x) / scale, y: d.original.y + (point.y - d.start.y) / scale }
     if (d.id) { const id = d.id; move(old => ({ ...old, [id]: offset })) }
-    else setManual({ ...offset, z: d.camera.z })
+    else navigate({ ...offset, z: d.camera.z })
   }
   const suppress = useRef(false)
   const end = (e: PE) => {
@@ -188,8 +203,7 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
     drag.current = null
     setDragging(false)
   }
-  const visible = (item: Box) => {
-    if (items.length < 120) return true
+  const visible = items.length < 120 ? allVisible : (item: Box) => {
     const x = item.x * cam.z + cam.x, y = item.y * cam.z + cam.y
     return x + item.w * cam.z > -125 && x - item.w * cam.z < width + 125 &&
       y + item.h * cam.z > -125 && y - item.h * cam.z < height + 125
@@ -197,18 +211,25 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
   const mw = 136, mh = 82
   const ms = Math.min((mw - 20) / rect.width, (mh - 18) / rect.height)
   const mx = mw / 2 - (rect.x + rect.width / 2) * ms, my = mh / 2 - (rect.y + rect.height / 2) * ms
-  const miniItems = useMemo(() => itemsWithOffset.length < 350 ? itemsWithOffset :
-    itemsWithOffset.filter((b,i) => b.id === focus || i % Math.ceil(itemsWithOffset.length / 350) === 0), [itemsWithOffset, focus])
+  const miniItems = useMemo(() => {
+    if (!minimap || itemsWithOffset.length <= 2) return null
+    const stride = Math.ceil(itemsWithOffset.length / 350)
+    return itemsWithOffset.filter((b,i) => b.id === focus || i % stride === 0).map(b =>
+      <rect key={b.id} x={mx + (b.x - b.w / 2) * ms} y={my + (b.y - b.h / 2) * ms} rx="1.6"
+        width={Math.max(2, b.w * ms)} height={Math.max(2, b.h * ms)} fill={b.id === focus ? 'var(--primary)' : b.color} />)
+  }, [itemsWithOffset, focus, minimap, mx, my, ms])
   const nearCorner = (right: boolean, top: boolean) => itemsWithOffset.some(b => {
     const x = b.x * cam.z + cam.x, y = b.y * cam.z + cam.y
     const halfW = b.w * cam.z / 2, halfH = b.h * cam.z / 2
     return (right ? x + halfW > width - 168 && x - halfW < width : x - halfW < 330 && x + halfW > 0) &&
       (top ? y - halfH < (right ? 155 : 100) && y + halfH > 55 : y + halfH > height - (right ? 107 : 68) && y - halfH < height)
   })
-  const moveMini = nearCorner(true, false) && !nearCorner(true, true)
+  const moveMini = miniItems && nearCorner(true, false) && !nearCorner(true, true)
   const moveTools = width > 680 && nearCorner(false, false) && !nearCorner(false, true)
   const reset = () => { move({}); setManual(null) }
-  const style = { '--dot': Math.max(12, Math.min(40, cam.z * 20)) + 'px', '--dx': cam.x + 'px', '--dy': cam.y + 'px' } as CSSProperties
+  // Inherited custom properties would invalidate styles on every descendant.
+  const dot = clamp(cam.z * 20, 12, 40) + 'px'
+  const style = { backgroundSize: dot + ' ' + dot, backgroundPosition: cam.x + 'px ' + cam.y + 'px' }
   return <>
     <div ref={viewport} style={style} className={`viewport ${className} ${dragging ? 'grabbing' : mouse}`}
       onPointerDown={begin} onPointerMove={moving} onPointerUp={end} onPointerCancel={end}
@@ -219,7 +240,7 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
       }}
       onDoubleClick={e => { if (!(e.target as Element).closest('button,[data-edge]')) setManual(fit(false)) }}>
       <div className="world" style={{ transform: `translate3d(${cam.x}px,${cam.y}px,0) scale(${cam.z})` }}>
-        {width > 0 && children(itemsWithOffset, cam.z, visible)}
+        {width > 0 && <Scene items={itemsWithOffset} compact={cam.z < compactBelow} visible={visible}>{children}</Scene>}
       </div>
     </div>
     <div className={'canvas-toolbar floating' + (moveTools ? ' move-up' : '')} role="toolbar" aria-label="画布工具">
@@ -234,7 +255,7 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
       {focus && <button className="icon" aria-label="定位选中项" title="定位选中项" onClick={() => recenter(focus)}><LocateFixed /></button>}
       {Object.keys(offsets).length > 0 && <button className="icon" aria-label="重置布局" title="重置布局" onClick={reset}><RotateCcw /></button>}
     </div>
-    {minimap && items.length > 2 && <button className={'minimap floating' + (moveMini ? ' move-up' : '')} title="点击小地图定位" aria-label="小地图"
+    {miniItems && <button className={'minimap floating' + (moveMini ? ' move-up' : '')} title="点击小地图定位" aria-label="小地图"
       onClick={e => {
         const b = e.currentTarget.getBoundingClientRect()
         if (!e.detail) return reset()
@@ -244,8 +265,7 @@ export function Canvas({ size, items, focus, identity, children, minimap = true,
       <svg viewBox={`0 0 ${mw} ${mh}`} width={mw} height={mh}>
         <rect x={mx - cam.x / cam.z * ms} y={my - cam.y / cam.z * ms} width={width / cam.z * ms} height={height / cam.z * ms}
           rx="3" fill="var(--tint)" stroke="var(--lavender)" />
-        {miniItems.map(b => <rect key={b.id} x={mx + (b.x - b.w / 2) * ms} y={my + (b.y - b.h / 2) * ms} rx="1.6"
-          width={Math.max(2, b.w * ms)} height={Math.max(2, b.h * ms)} fill={b.id === focus ? 'var(--primary)' : b.color} />)}
+        {miniItems}
       </svg><Crosshair size={12} />
     </button>}
   </>

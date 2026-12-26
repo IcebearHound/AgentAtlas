@@ -5,10 +5,11 @@ import { bundledPackages, notices } from './notices.mjs'
 await mkdir('dist/web', { recursive: true })
 const { version } = JSON.parse(await readFile('package.json', 'utf8'))
 const terms = await notices()
+const weights = await readFile('assets/topics.bin')
 const shared = { bundle: true, minify: true, legalComments: 'inline', logLevel: 'info' }
 const web = {
   ...shared, entryPoints: ['src/ui/main.tsx'], jsx: 'automatic',
-  loader: { '.woff2': 'dataurl', '.bin': 'binary' }, target: ['chrome110', 'firefox122', 'safari17'],
+  loader: { '.woff2': 'dataurl' }, target: ['chrome110', 'firefox122', 'safari17'],
 }
 const panel = { ATLAS_PANEL: 'true', ATLAS_VERSION: JSON.stringify(version) }
 const [view] = await Promise.all([
@@ -18,10 +19,13 @@ const [view] = await Promise.all([
     platform: 'node', format: 'cjs', target: 'node22', external: ['vscode'], outdir: 'dist', outExtension: { '.js': '.cjs' } }),
   copyFile('src/ui/index.html', 'dist/web/index.html'),
   copyFile('src/ui/icon.svg', 'dist/web/icon.svg'),
+  writeFile('dist/web/topics.bin', weights),
   writeFile('dist/THIRD_PARTY_NOTICES.txt', terms),
 ])
 const [html, js, css, logo] = await Promise.all(['index.html', 'app.js', 'app.css', 'icon.svg'].map(f => readFile('dist/web/' + f, 'utf8')))
 const page = (script, style, licenses) => html
+  // Single-file editions carry the same weights as inert data, not JS source.
+  .replace('<body>', () => '<body><script id="topics" type="application/octet-stream">' + weights.toString('base64') + '</script>')
   .replace('</body>', () => '<template id="third-party-notices">' + licenses.replaceAll('&','&amp;').replaceAll('<','&lt;') + '</template></body>')
   .replace('./icon.svg', 'data:image/svg+xml,' + encodeURIComponent(logo))
   .replace('<link rel="stylesheet" href="./app.css">', () => '<style>' + style + '</style>')

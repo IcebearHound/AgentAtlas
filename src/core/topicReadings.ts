@@ -106,7 +106,10 @@ function summarize(b:Bucket) {
     (measure.test(p.text) ? 22 : 0) + (fact.test(p.text) ? 9 : 0) + (p.topic ? 4 : 0) +
     (quantitative.test(p.text) ? 3 : 0) + (p.kind === 'observation' ? 3 : 0) + p.rank
   const names = [signature(r.title),normalize(topicSubject(r.title)),...candidates.flatMap(n=>methodNames(n.title))].filter(useful)
-  const related = (text:string) => names.some(word=>normalize(text).includes(word))
+  const related = (text:string) => {
+    const normalized = normalize(text)
+    return names.some(word=>normalized.includes(word))
+  }
   const observations = r.points.filter(p=>['observation','decision','principle'].includes(p.kind) &&
     !promiseCue.test(p.text) && !/(?:旧(?:版|逻辑|实现|方案)|原先|早期|最初|过慢|很慢|问题根源)/.test(p.text) &&
     (!b.methods.length ? p.rank>=8 || fact.test(p.text) || measure.test(p.text) :
@@ -268,7 +271,7 @@ export function topicReadings(map:DirectionMap, roots:RouteNode[], review?:Route
       for (const p of statements(f)) {
         if (!informative(p)) continue
         const linked = one(ix.claims.get(f.id+'/'+normalize(p.text)))
-        const named = merged && ((p.topic && ix.named(p.topic,3)) || ix.named(p.text,3))
+        const named = !linked && merged && ((p.topic && ix.named(p.topic,3)) || ix.named(p.text,3))
         const owner = linked || named || one(ix.origins.get(f.id)) || own || unassigned(goal)
         // “Currently unavailable” in a previous task is a dated limit, not
         // evidence that the entire conversation is still blocked today.

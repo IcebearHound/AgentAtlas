@@ -1,6 +1,6 @@
 import * as vscode from 'vscode'
 import { randomBytes } from 'node:crypto'
-import { lstat } from 'node:fs/promises'
+import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { Bridge } from './bridge.ts'
@@ -51,6 +51,12 @@ function reveal(context: vscode.ExtensionContext, trace?: string) {
       try {
         let data
         switch (request.method) {
+          case 'topics': {
+            // VS Code serializes ArrayBuffers directly; no network access in the webview.
+            const bytes = await readFile(join(directory.fsPath, 'topics.bin'))
+            data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+            break
+          }
           case 'preferences/read':
             await writes.catch(() => {})
             data = Object.fromEntries(saved.keys().filter(prefKey).map(key => [key, saved.get(key)]))

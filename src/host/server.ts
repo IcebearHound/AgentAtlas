@@ -3,6 +3,7 @@ import { lstatSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { parseArgs } from 'node:util'
+import { randomUUID } from 'node:crypto'
 import { Bridge } from './bridge.ts'
 
 function options() {
@@ -45,7 +46,10 @@ const files = new Map<string, [string, Buffer]>([
   ['/app.js', ['text/javascript; charset=utf-8', readFileSync(join(__dirname, 'web/app.js'))]],
   ['/app.css', ['text/css; charset=utf-8', readFileSync(join(__dirname, 'web/app.css'))]],
   ['/icon.svg', ['image/svg+xml', readFileSync(join(__dirname, 'web/icon.svg'))]],
+  ['/topics.bin', ['application/octet-stream', readFileSync(join(__dirname, 'web/topics.bin'))]],
 ])
+// Static bytes stay fixed for this process. Never cache a session or an API response.
+const instance = randomUUID()
 function send(res: ServerResponse, code: number, body?: unknown) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
   res.end(JSON.stringify(body ?? null))
@@ -60,6 +64,14 @@ const server = createServer(async (req, res) => {
   const path = req.url?.split('?')[0] || ''
   const staticFile = files.get(path)
   if (req.method === 'GET' && staticFile) {
+    const tag = '"' + instance + path + '"'
+    res.setHeader('Cache-Control', 'private, no-cache')
+    res.setHeader('ETag', tag)
+    if (req.headers['if-none-match'] === tag) {
+      res.writeHead(304)
+      return res.end()
+    }
+    res.setHeader('Content-Length', staticFile[1].length)
     res.writeHead(200, { 'Content-Type': staticFile[0] })
     return res.end(staticFile[1])
   }

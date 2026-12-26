@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUpRight, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
   ExternalLink, GitFork, ListTree, LocateFixed, Search, X } from 'lucide-react'
 import { filterRoutes, finding, flattenRoutes, inOutcome, outcomes, routeStates, verdict,
@@ -25,6 +25,7 @@ interface Props {
   reviewAvailable?: boolean
 }
 const empty = new Set<string>()
+const noStages: Stage[] = []
 const legend = {
   adopted: ['✓', '采用'], redirected: ['↘', '转向'], discarded: ['×', '淘汰'], open: ['○', '未解决'],
 }
@@ -50,7 +51,7 @@ function dateRange(start: number, end?: number) {
 type Edge = { id: string; path: string; active: boolean; trunk: boolean; age?: string }
 // All endpoints are live text boxes. This works for long translated names,
 // folding and inline evidence, not just a particular number of columns.
-function Connections({ nodes, folded, selected }: {
+const Connections = memo(function Connections({ nodes, folded, selected }: {
   nodes: RouteNode[]; folded: Set<string>; selected?: string
 }) {
   const svg = useRef<SVGSVGElement>(null)
@@ -59,20 +60,29 @@ function Connections({ nodes, folded, selected }: {
     const area = svg.current!.parentElement!
     const anchors = new Map(Array.from(area.querySelectorAll<HTMLElement>('[data-branch]'), el => [el.dataset.branch!, el]))
     const root = area.querySelector<HTMLElement>('.route-origin')!
+    const boxes = new Map<Element, DOMRect>()
+    const measure = (el: Element) => {
+      const previous = boxes.get(el)
+      if (previous) return previous
+      const rect = el.getBoundingClientRect()
+      boxes.set(el, rect)
+      return rect
+    }
     const draw = () => {
-      const box = area.getBoundingClientRect()
+      boxes.clear()
+      const box = measure(area)
       const paths: Edge[] = []
       for (const [id, child] of anchors) {
         const parent = anchors.get(child.dataset.up || '') || root
-        const a = parent.getBoundingClientRect()
-        const b = child.getBoundingClientRect()
+        const a = measure(parent)
+        const b = measure(child)
         const end = b.left - box.left - 5
         const k = b.top - box.top + b.height / 2
         const trunk = parent === root
         const stacked = trunk || b.left < a.right + 12
-        const x = (trunk ? a.left + a.width / 2 : stacked ? a.left + 4 : (parent.closest('.route-knot') || parent).getBoundingClientRect().right + 5) - box.left
-        const y = (stacked ? (parent.closest('.route-knot') || parent).getBoundingClientRect().bottom + 3 :
-          a.top + a.height / 2) - box.top
+        const knot = measure(parent.closest('.route-knot') || parent)
+        const x = (trunk ? a.left + a.width / 2 : stacked ? a.left + 4 : knot.right + 5) - box.left
+        const y = (stacked ? knot.bottom + 3 : a.top + a.height / 2) - box.top
         let path: string
         if (stacked) {
           const r = Math.max(0, Math.min(10, end - x - 1, k - y))
@@ -88,16 +98,23 @@ function Connections({ nodes, folded, selected }: {
       const priority = (e:Edge) => e.active ? 4 : Number(e.age || 0)
       set(paths.sort((a,b) => priority(a) - priority(b)))
     }
-    const observer = new ResizeObserver(draw)
-    observer.observe(area)
-    for (const el of anchors.values()) observer.observe(el)
+    // Keep the first paint connected. ResizeObserver also reports every
+    // element on subscription; don't measure and rebuild the same tree twice.
     draw()
+    const observer = new ResizeObserver(entries => {
+      if (entries.some(entry => {
+        const { width, height } = boxes.get(entry.target)!
+        const size = entry.borderBoxSize[0]
+        return !size || size.inlineSize !== width || size.blockSize !== height
+      })) draw()
+    })
+    for (const el of boxes.keys()) observer.observe(el, { box: 'border-box' })
     return () => observer.disconnect()
   }, [nodes, folded, selected])
   return <svg ref={svg} className="route-links" aria-hidden="true">
     {edges.map(e => <path key={e.id} data-to={e.id} data-age={e.age} className={(e.trunk ? 'trunk ' : '') + (e.active ? 'active' : '')} d={e.path}/>)}
   </svg>
-}
+})
 
 function Details({ node, trail, inspect, single, close, locate, reading, summary, pick }: {
   node: RouteNode; trail: string[]; inspect: Props['inspect']; single: Props['single']; close: () => void; locate: () => void
@@ -260,6 +277,73 @@ function StageBranch({ node, stage, latest, index, attrs, active, pick, inspect,
   </section>
 }
 
+// A selection only affects its old and new topic. Keep other branches
+// mounted without rebuilding their text, icons and event handlers.
+type BranchActions = { pick: (id?: string) => void; toggle: (id: string) => void; inspect: Props['inspect'] }
+const TopicBranch = memo(function TopicBranch({ root, folded, stages, ages, summaries, outcome, term, actions, path = [], detail }: {
+  root: RouteNode; folded: Set<string>; stages: Stage[]; ages: Map<string,number>
+  summaries: Map<string,Reading[]>; outcome: Outcome; term: string
+  actions: RefObject<BranchActions>; path?: RouteNode[]; detail?: ReactNode
+}) {
+  const selected = path.at(-1)
+  const pick = (id?: string) => actions.current.pick(id)
+  const toggle = (id: string) => actions.current.toggle(id)
+  function render(n: RouteNode, level: number, parent?: string) {
+    const d = n.detail
+    const expanded = !folded.has(n.id)
+    const active = selected === n
+    const group = n.children.length > 0
+    const action = (expanded ? '收起' : '展开') + '分支：' + n.title
+    const Chevron = expanded ? ChevronDown : ChevronRight
+    const branch = group && expanded
+    const age = ages.get(n.id)
+    const index = stages.findIndex(s => s.id === n.id)
+    const stage = stages[index]
+    const ref = d?.evidence[0]?.source
+    const context = ref && outcome==='all' ? summaries.get(root.id)?.find(r=>r.stream===streamOf(ref)) : undefined
+    const canRead = !d && level===1 && summaries.has(n.id) && outcome==='all'
+    const attrs = { 'data-branch': n.id, 'data-up': parent, 'data-age':age, className: path.includes(n) ? 'in-path' : '' }
+    const members = n.members?.map(m => (m.side ? '侧聊 · ' : '') + m.title)
+    const caption = members && members.length > 1 ? members.length + ' 轮归并' : n.caption
+    const status = d && (n.title + ' · ' + routeStates[d.state])
+    return <li key={n.id} className={branch ? 'fork' : ''} data-level={level}>
+      <div className={'route-knot ' + (d ? 'option' : 'cluster') + (stage ? ' trace' : '') +
+        (active ? ' chosen' : d && !inOutcome(n, outcome) ? ' context' : '')}>
+        {d ? <>
+          {stage ? <StageBranch node={n} stage={stage} latest={n.id === stages.at(-1)?.id} index={index+1} active={active}
+            reading={root.detail ? undefined : context} summary={()=>pick(root.id)}
+            attrs={{...attrs,className: 'stage-line ' + attrs.className}} pick={() => pick(active ? undefined : n.id)} inspect={ref => actions.current.inspect(ref)}/> :
+            <button className="branch-option" aria-pressed={active} aria-label={status}
+              onClick={() => pick(active ? undefined : n.id)} title={status}>
+              <strong {...attrs}>{n.title}</strong>
+              <span className="route-outcome"><Mark state={d.state}/><span>
+                {n.side && <small className="side-tag" title={n.side}>侧聊</small>}{synopsis(n,branch,context)}
+                {context?.approach?.method===n.id && context.boundary?.label==='用户反馈' &&
+                  <span className="route-feedback">后续反馈 · {brief(context.boundary.text,56)}</span>}
+              </span></span>
+            </button>}
+          {group && !term && <button className="route-toggle" title={action} aria-label={action} aria-expanded={expanded}
+            onClick={() => toggle(n.id)}><Chevron size={14}/></button>}
+        </> : canRead ? <>
+          <button className="route-group readable" aria-label={'查看主题：'+n.title} title={'查看主题小结\n'+(members?.join('\n')||n.goal||n.title)}
+            aria-pressed={active} onClick={()=>pick(active ? undefined : n.id)}>
+            <span {...attrs}><strong>{n.title}</strong><small>{caption ? caption+' · ' : ''}小结<ChevronRight size={12}/></small></span>
+          </button>
+          {!term && <button className="route-toggle" title={action} aria-label={action} aria-expanded={expanded}
+            onClick={()=>toggle(n.id)}><Chevron size={14}/></button>}
+        </> : <button className="route-group" title={members?.join('\n') || n.goal || n.title} aria-label={action} aria-expanded={expanded}
+          disabled={!!term} onClick={() => toggle(n.id)}>
+          <span {...attrs}><strong>{n.title}</strong>{caption && <small>{caption}</small>}</span>
+          {!term && <Chevron size={14}/>}
+        </button>}
+      </div>
+      {branch && <ul>{n.children.map(c => render(c, level + 1, n.id))}</ul>}
+      {active && detail}
+    </li>
+  }
+  return render(root, 1)
+})
+
 export function RouteTree({ map, term, clearSearch, position, move, inspect, single, reviewAvailable, conversation }: Props) {
   const surface = useRef<HTMLDivElement>(null)
   const pane = useRef<HTMLDivElement>(null)
@@ -276,8 +360,11 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
     return matches.concat(extra)
   }, [map.roots, term, outcome,summaries])
   const full = useMemo(() => flattenRoutes(map.roots), [map.roots])
-  const items = useMemo(() => flattenRoutes(roots).filter(n => n.detail), [roots])
-  const matches = items.filter(n => inOutcome(n, outcome))
+  const counts = useMemo(() => (Object.keys(outcomes) as Outcome[]).map(k =>
+    <option key={k} value={k}>{outcomes[k]} · {full.filter(n => inOutcome(n,k)).length}</option>
+  ), [full])
+  const items = useMemo(() => (roots === map.roots ? full : flattenRoutes(roots)).filter(n => n.detail), [roots, map.roots, full])
+  const matches = outcome === 'all' ? items : items.filter(n => inOutcome(n, outcome))
   const folded = term ? empty : position.folded || empty
   const selected = items.find(n => n.id === position.selected) ||
     roots.find(n=>n.id===position.selected && outcome==='all' && summaries.has(n.id))
@@ -285,16 +372,18 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
   const collapsed = roots.every(n => folded.has(n.id))
   const browsing = !!term || outcome !== 'all'
   const latest = matches.find(n => n.id === map.latest)
-  const stages = browsing ? [] : map.stages
+  const stages = browsing ? noStages : map.stages
   const stamp = stages.at(-1)?.id || ''
   const revision = [stamp, latest?.detail?.state, latest?.event?.id, stages.at(-1)?.result?.text].join('|')
-  const ages = new Map<string,number>()
-  for (const [index,stage] of stages.entries()) {
-    for (const parent of pathTo(roots,stage.id)) ages.set(parent.id,3-stages.length+index+1)
-  }
+  const ages = useMemo(() => {
+    const result = new Map<string,number>()
+    for (const [index,stage] of stages.entries()) {
+      for (const parent of pathTo(roots,stage.id)) result.set(parent.id,3-stages.length+index+1)
+    }
+    return result
+  }, [roots, stages])
   const scroll = (id: string, center = false) => {
-    const buttons = surface.current?.querySelectorAll<HTMLElement>('[data-branch]')
-    const label = Array.from(buttons || []).find(el => el.dataset.branch === id)
+    const label = surface.current?.querySelector<HTMLElement>('[data-branch="' + CSS.escape(id) + '"]')
     const knot = label?.closest<HTMLElement>('.route-knot')
     const box = pane.current
     if (!knot || !box) return
@@ -326,8 +415,10 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
       }
       trail.forEach(p => next.delete(p.id))
     }
-    move({ ...position, selected: id || null, folded: next })
+    move({ ...position, selected: id || null, folded: next.size === (position.folded?.size ?? 0) ? position.folded : next })
   }
+  const actions = useRef({ pick, toggle, inspect })
+  useLayoutEffect(() => { actions.current = { pick, toggle, inspect } })
   const filter = (value: Outcome) => {
     hold(false)
     move({ ...position, selected: null, folded: empty, outcome: value })
@@ -381,63 +472,11 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
       </header>
       {selectedReadings?.map(r=><ReadingLines key={r.stream} reading={r} inspect={inspect} method={id=>pick(id)}/>)}
     </aside>)
-  function render(n: RouteNode, level: number, parent?: string, root=n) {
-    const d = n.detail
-    const expanded = !folded.has(n.id)
-    const active = selected === n
-    const group = n.children.length > 0
-    const action = (expanded ? '收起' : '展开') + '分支：' + n.title
-    const Chevron = expanded ? ChevronDown : ChevronRight
-    const branch = group && expanded
-    const age = ages.get(n.id)
-    const index = stages.findIndex(s => s.id === n.id)
-    const stage = stages[index]
-    const ref = d?.evidence[0]?.source
-    const context = ref && outcome==='all' ? summaries.get(root.id)?.find(r=>r.stream===streamOf(ref)) : undefined
-    const canRead = !d && level===1 && summaries.has(n.id) && outcome==='all'
-    const attrs = { 'data-branch': n.id, 'data-up': parent, 'data-age':age, className: path.includes(n) ? 'in-path' : '' }
-    const members = n.members?.map(m => (m.side ? '侧聊 · ' : '') + m.title)
-    const caption = members && members.length > 1 ? members.length + ' 轮归并' : n.caption
-    const status = d && (n.title + ' · ' + routeStates[d.state])
-    return <li key={n.id} className={branch ? 'fork' : ''} data-level={level}>
-      <div className={'route-knot ' + (d ? 'option' : 'cluster') + (stage ? ' trace' : '') +
-        (active ? ' chosen' : d && !inOutcome(n, outcome) ? ' context' : '')}>
-        {d ? <>
-          {stage ? <StageBranch node={n} stage={stage} latest={n.id === stamp} index={index+1} active={active}
-            reading={root.detail ? undefined : context} summary={()=>pick(root.id)}
-            attrs={{...attrs,className: 'stage-line ' + attrs.className}} pick={() => pick(active ? undefined : n.id)} inspect={inspect}/> :
-            <button className="branch-option" aria-pressed={active} aria-label={status}
-              onClick={() => pick(active ? undefined : n.id)} title={status}>
-              <strong {...attrs}>{n.title}</strong>
-              <span className="route-outcome"><Mark state={d.state}/><span>
-                {n.side && <small className="side-tag" title={n.side}>侧聊</small>}{synopsis(n,branch,context)}
-                {context?.approach?.method===n.id && context.boundary?.label==='用户反馈' &&
-                  <span className="route-feedback">后续反馈 · {brief(context.boundary.text,56)}</span>}
-              </span></span>
-            </button>}
-          {group && !term && <button className="route-toggle" title={action} aria-label={action} aria-expanded={expanded}
-            onClick={() => toggle(n.id)}><Chevron size={14}/></button>}
-        </> : canRead ? <>
-          <button className="route-group readable" aria-label={'查看主题：'+n.title} title={'查看主题小结\n'+(members?.join('\n')||n.goal||n.title)}
-            aria-pressed={active} onClick={()=>pick(active ? undefined : n.id)}>
-            <span {...attrs}><strong>{n.title}</strong><small>{caption ? caption+' · ' : ''}小结<ChevronRight size={12}/></small></span>
-          </button>
-          {!term && <button className="route-toggle" title={action} aria-label={action} aria-expanded={expanded}
-            onClick={()=>toggle(n.id)}><Chevron size={14}/></button>}
-        </> : <button className="route-group" title={members?.join('\n') || n.goal || n.title} aria-label={action} aria-expanded={expanded}
-          disabled={!!term} onClick={() => toggle(n.id)}>
-          <span {...attrs}><strong>{n.title}</strong>{caption && <small>{caption}</small>}</span>
-          {!term && <Chevron size={14}/>}
-        </button>}
-      </div>
-      {branch && <ul>{n.children.map(c => render(c, level + 1, n.id, root))}</ul>}
-      {active && detail}
-    </li>
-  }
   const notes = outcome==='all' ? notesOnly(map.readings,map.missing.map(m=>m.id)).filter(r=>
     !term || [r.title,...readingLines(r).map(p=>p.text)].some(t=>t.toLowerCase().includes(term))) : []
   const pending = !browsing && !notes.length && !map.count && (map.missing.find(m => m.current) || map.missing.at(-1))
-  const otherRequests = map.missing.filter(q => !q.group && !notes.some(r=>r.id==='goal/'+q.id)).length
+  const noted = new Set(notes.map(r=>r.id))
+  const otherRequests = map.missing.filter(q => !q.group && !noted.has('goal/'+q.id)).length
   const fresh = held && !!stamp && revision !== seen
   const locate = () => {
     if (!latest) return
@@ -453,9 +492,7 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
             <strong>{outcome === 'all' ? matches.length + (term ? ' 条相关路线' : ' 条路线') : outcomes[outcome] + ' · ' + matches.length}</strong>
             <ChevronDown size={14}/>
             <select aria-label="按取舍筛选" value={outcome} onChange={e => filter(e.target.value as Outcome)}>
-              {(Object.keys(outcomes) as Outcome[]).map(k => <option key={k} value={k}>
-                {outcomes[k]} · {full.filter(n => inOutcome(n, k)).length}
-              </option>)}
+              {counts}
             </select>
           </label>
           {!term && (reviewAvailable ? <button className="route-auto" aria-label={position.auto ? '合并本地复盘' : '仅自动归纳'}
@@ -506,7 +543,9 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
                 </button>)}</div>
             </div>
           </header>
-          <ul>{roots.map(n => render(n, 1))}
+          <ul>{roots.map(n => <TopicBranch key={n.id} root={n} folded={folded} stages={stages} ages={ages}
+            summaries={summaries} outcome={outcome} term={term} actions={actions}
+            path={path[0] === n ? path : undefined} detail={path[0] === n ? detail : undefined}/>)}
             {pending && <li className="route-wait"><button data-branch={'wait/' + pending.id} onClick={conversation}>
               {brief(pending.title, 42)}</button><span>还没有可识别的技术路线</span>
               {pending.statement && <button onClick={() => inspect(pending.statement!.source)}>{pending.statement.label} · {pending.statement.text}<ArrowUpRight size={13}/></button>}

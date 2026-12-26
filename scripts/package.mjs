@@ -7,7 +7,7 @@ import { zipSync, unzipSync } from 'fflate'
 const pkg = JSON.parse(await readFile('package.json','utf8'))
 const name = 'AgentAtlas-' + pkg.version
 const stage = await mkdtemp(join(tmpdir(),'agentatlas-package-'))
-const web = ['app.js','app.css','icon.svg'].map(f=>'dist/web/'+f)
+const web = ['app.js','app.css','icon.svg','topics.bin'].map(f=>'dist/web/'+f)
 const docs = ['LICENSE.txt','dist/THIRD_PARTY_NOTICES.txt']
 const extFiles = ['assets/icon.png','dist/worker.cjs','dist/extension.cjs',...web,...docs]
 const zipFiles = ['Start-AgentAtlas.cmd','dist/worker.cjs','dist/server.cjs','dist/AgentAtlas.html','dist/web/index.html',

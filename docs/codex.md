@@ -2,13 +2,13 @@
 
 装好后，在一条本机对话的右侧点 **＋ → 自定义 → 勾选 AgentAtlas → 完成**。点 **AgentAtlas** 打开路线树。标题旁的绿色 **本对话** 表示已按对话 ID 匹配。
 
-**从旧版更新**：运行新安装包，关闭旧的 AgentAtlas 标签页，在 Codex 的 MCP 设置中重启 `agentatlas`，再从 **＋ → AgentAtlas** 打开。看顶部是否显示 **v0.0.8**。如果还看不到版本号，说明旧界面仍在运行；请保存工作，完全退出 Codex 桌面端后再打开。自 0.0.8 起，面板发现本机已安装不同版本时也会在顶部提醒。
+**从旧版更新**：运行新安装包，关闭旧的 AgentAtlas 标签页，在 Codex 的 MCP 设置中重启 `agentatlas`，再从 **＋ → AgentAtlas** 打开。看顶部是否显示 **v0.0.9**。如果还看不到版本号，说明旧界面仍在运行；请保存工作，完全退出 Codex 桌面端后再打开。自 0.0.8 起，面板发现本机已安装不同版本时也会在顶部提醒。
 
 ## 安装一次，所有本机项目可用
 
 需要支持对话应用的 Codex 桌面版、Codex CLI 和 Node.js 22.16 或更高版本。使用当前系统用户安装，不需要管理员权限。
 
-- **安装包**：完整解压 `AgentAtlas-0.0.8-codex.zip`。Windows 双击 `Install-Codex.cmd`；其他平台在解压目录运行 `node scripts/install-codex.mjs`。安装包已经包含界面和依赖，不用安装 npm 包。
+- **安装包**：完整解压 `AgentAtlas-0.0.9-codex.zip`。Windows 双击 `Install-Codex.cmd`；其他平台在解压目录运行 `node scripts/install-codex.mjs`。安装包已经包含界面和依赖，不用安装 npm 包。
 - **从源码安装**：在仓库根目录依次运行 `npm ci`、`npm run build`、`npm run codex:install`。
 
 安装程序通过 `codex mcp add` 注册名为 `agentatlas` 的本地只读 MCP 服务，使用安装时的 Node.js 绝对路径。程序保存在 `$CODEX_HOME/agentatlas/agentatlas-mcp.cjs`，未设置 `CODEX_HOME` 时使用用户目录的 `.codex`。安装完成后可以移动解压目录。再次安装可更新程序，不会重复注册或覆盖同名的其他服务。

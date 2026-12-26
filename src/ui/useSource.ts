@@ -1,15 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { demo } from '../core/demo.ts'
+import { TopicEncoder } from '../core/topicEncoder.ts'
 import { clean } from '../core/sanitize.ts'
 import { WindowReader, type Position } from '../core/segments.ts'
 import { readDirectionPage, type DirectionPage, type Statement } from '../core/directionFacts.ts'
 import { EMPTY_CATALOG, brief, projectHandle, versionOf, type Catalog, type Segment, type Session } from '../core/types.ts'
-import { currentThread, extension, panel, pick, recall, remember, request, standalone } from './bridge.ts'
+import { currentThread, extension, panel, pick, recall, remember, request, standalone, topicWeights } from './bridge.ts'
+
+// Share only the local weights. A failed read can be retried on the next open.
+let model: Promise<TopicEncoder | undefined> | undefined
+function loadModel() {
+  return model ??= topicWeights().then(bytes => new TopicEncoder(bytes)).catch(() => {
+    model = undefined
+    return undefined
+  })
+}
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '读取失败，请重试。'
 export function useSource(recover: boolean) {
   const [catalog, setCatalog] = useState<Catalog>(EMPTY_CATALOG)
   const [segment, setSegment] = useState<Segment>(demo)
+  const [topicModel, setModel] = useState<TopicEncoder>()
   const [position, setPosition] = useState<Position>()
   const [imports, setImports] = useState<Session[]>([])
   const [watch, setWatch] = useState(true)
@@ -52,17 +63,17 @@ export function useSource(recover: boolean) {
     setLoading(true)
     setError('')
     try {
-      let result: Segment
       const file = files.current.get(session.id)
-      if (session.source === 'demo') result = demo
-      else if (file) {
-        const reader = new WindowReader(session.id)
-        result = await reader.get(session, async (at, n) => new Uint8Array(await file.slice(at, at + n).arrayBuffer()), position)
-      } else result = await request<Segment>({ method: 'segment', id: session.id,
-        start: typeof position === 'object' ? position.from : undefined, end: typeof position === 'number' ? position : undefined })
+      const sample = session.source === 'demo'
+      const data = sample ? demo : file ? new WindowReader(session.id).get(session,
+        async (at, n) => new Uint8Array(await file.slice(at, at + n).arrayBuffer()), position)
+        : request<Segment>({ method: 'segment', id: session.id,
+          start: typeof position === 'object' ? position.from : undefined, end: typeof position === 'number' ? position : undefined })
+      const [result, encoder] = await Promise.all([data, sample ? undefined : loadModel()])
       if (seq !== generation.current) return false
       if (result.session.source === 'import' && !result.entries.length && !result.start && position == null)
         throw new Error('没有识别到公开事件。请选择 Codex rollout、CLI 事件流，或带有完整事件的 App Server 记录。')
+      setModel(encoder)
       activate(result, position)
       return true
     } catch (e) {
@@ -196,7 +207,7 @@ export function useSource(recover: boolean) {
     } finally { busy.current = false }
   }, [activate])
   const follow = useCallback((value: boolean) => { setWatch(value); remember('watch:' + current.current.session.id, value) }, [])
-  return { segment, catalog, live, watch, follow, tick, loading, pickFirst, error, setError, archives, scanning, refresh, open, imports, importFile, waiting, matchThread, earlierDirections, readPrompt,
+  return { segment, catalog, topicModel, live, watch, follow, tick, loading, pickFirst, showPicker, error, setError, archives, scanning, refresh, open, imports, importFile, waiting, matchThread, earlierDirections, readPrompt,
     browsing, fromStart: typeof position === 'object',
     older: segment.start > 0 ? () => open(segment.session, segment.start) : undefined,
     newer: segment.end < segment.session.size ? () => open(segment.session, { from: segment.end }) : undefined,
