@@ -83,6 +83,8 @@ internal static class WindowsChecks {
         var candidate=Model(setup);
         string opened=null;
         var w=(Window)Create(setup,"SetupWindow",candidate,false,new Action<string>(path=>opened=path));
+        var option=Get<CheckBox>(w,"Panel");
+        Check(option.IsEnabled && option.IsChecked==true,"Codex panel must default to on");
         var location=Get<TextBox>(w,"Location");
         location.Text=@"D:\Applications\AgentAtlas";
         Render(w,"install");
@@ -107,7 +109,6 @@ internal static class WindowsChecks {
         var config=Path.Combine(home,"config.toml");
         var panel=Path.Combine(home,"agentatlas","agentatlas-mcp.cjs");
         File.WriteAllText(config,"project_root_markers = [\".git\"]\n");
-        Get<CheckBox>(w,"Panel").IsChecked=true;
         location.Text=folder;
         Submit(w);
         Render(w,"success");
@@ -155,6 +156,7 @@ internal static class WindowsChecks {
         Check(!File.Exists(link) && !File.Exists(start) && File.Exists(panel) && File.Exists(marker),"Keep independent panel");
         var clean=Model(setup);
         var cleanup=(Window)Create(setup,"SetupWindow",clean,false);
+        Check(Get<CheckBox>(cleanup,"Panel").IsChecked==true,"Managed panel should update by default");
         Click(cleanup,"Uninstall");
         Click(cleanup,"All");
         Click(cleanup,"Go");
@@ -168,6 +170,19 @@ internal static class WindowsChecks {
         ExpectError(()=>Call(Model(setup),"Install",Path.Combine(root,"conflict"),true,true,report),"已有不同");
         Check(!File.Exists(runtime) && !File.Exists(link) && !File.Exists(start) && File.ReadAllText(config)==foreign,
             "Failed registration should leave the existing service untouched and roll back the desktop");
+        var desktopOnly=(Window)Create(setup,"SetupWindow",Model(setup),false,new Action<string>(path=>opened=path));
+        var toggle=Get<CheckBox>(desktopOnly,"Panel");
+        toggle.IsChecked=false;
+        toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+        Submit(desktopOnly);
+        Check(File.Exists(opened) && !File.Exists(panel) && !File.Exists(runtime) && File.ReadAllText(config)==foreign,
+            "Opting out must install only the desktop");
+        Call(Model(setup),"Remove",false,false,report);
+        File.WriteAllText(panel,"independent");
+        var existing=(Window)Create(setup,"SetupWindow",Model(setup),false);
+        var separate=Get<CheckBox>(existing,"Panel");
+        Check(!separate.IsEnabled && separate.IsChecked==false && Get<Button>(existing,"Go").IsEnabled,
+            "An independent installation must be left alone");
         Check(Registry.CurrentUser.OpenSubKey(key)==null,"Stale uninstall entry");
         Console.WriteLine("PASS: Windows setup, WPF, offline desktop, Codex, rollback, reinstall, move, shortcuts, removal and selective cleanup");
     }

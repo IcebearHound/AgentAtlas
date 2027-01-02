@@ -100,10 +100,11 @@ namespace Atlas {
             Label("RemoveLabel").Text=model.Installed ? "卸载应用" : "清理数据";
             ShowPart("Uninstall",model.CanRemove);
             desktop.IsChecked=model.Shortcut;
-            panel.IsEnabled=!model.Independent;
-            panel.IsChecked=model.Managed;
-            Label("PanelLabel").Text=model.Independent ? "Codex 面板已单独安装" : model.Managed ? "同步更新 Codex 对话面板" : "安装 Codex 对话面板";
-            Label("PanelNote").Text=model.Independent ? "本次安装不会改动已有面板" : model.Managed ? model.Panel : "在对话旁查看路线树，需要 Codex 桌面版";
+            bool independent=model.Independent;
+            panel.IsEnabled=!independent;
+            panel.IsChecked=!independent;
+            Label("PanelLabel").Text=independent ? "Codex 面板已单独安装" : model.Managed ? "同步更新 Codex 对话面板" : "安装 Codex 对话面板";
+            Label("PanelNote").Text=independent ? "本次安装不会改动已有面板" : model.Managed ? model.Panel : "需要 Codex 桌面版，只用工作台可关闭此项";
             panel.ToolTip=model.Panel + (model.Managed ? "" : "\n面板使用独立运行时，可单独保留。");
             location.Text=model.Current ?? model.Default;
             location.TextChanged += delegate { Validate(); };

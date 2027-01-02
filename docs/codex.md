@@ -16,7 +16,7 @@
 
 需要支持对话应用的 Codex 桌面版和 Codex CLI。Windows 安装器已包含 Node.js；使用 ZIP 或源码需要自行安装 Node.js 22.16+。使用当前系统用户安装，不需要管理员权限。
 
-- **Windows x64 安装器**：打开 `AgentAtlas-0.1.0-Setup-x64.exe`，勾选 **安装 Codex 对话面板**。面板在 `$CODEX_HOME/agentatlas/desktop-runtime` 使用独立的 Node.js，移除桌面应用时可保留面板。若提示面板已单独安装，请按原来的方式更新，不需要重复安装。
+- **Windows x64 安装器**：打开 `AgentAtlas-0.1.0-Setup-x64.exe`，**安装 Codex 对话面板** 默认开启，直接点 **安装并打开**。面板在 `$CODEX_HOME/agentatlas/desktop-runtime` 使用独立的 Node.js，移除桌面应用时可保留面板。若提示面板已单独安装，请按原来的方式更新，不需要重复安装。
 - **仅面板 ZIP**：完整解压 `AgentAtlas-0.1.0-codex.zip`。Windows 双击 `Install-Codex.cmd`；其他平台在解压目录运行 `node scripts/install-codex.mjs`。安装包已经包含界面和依赖，不用安装 npm 包。
 - **从源码安装**：在仓库根目录依次运行 `npm ci`、`npm run build`、`npm run codex:install`。
 

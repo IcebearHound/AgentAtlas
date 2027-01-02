@@ -10,7 +10,7 @@
 
 ## Windows 一键安装
 
-双击 `AgentAtlas-0.1.0-Setup-x64.exe`，选择安装位置，点 **安装并打开**。已包含 Node.js 和离线查看器，不需要管理员权限。想在 Codex 对话旁查看路线树，安装时同时勾选 **安装 Codex 对话面板**。已有 ZIP 版面板会保留，请从面板的偏好设置更新。
+双击 `AgentAtlas-0.1.0-Setup-x64.exe`，选择安装位置，点 **安装并打开**。安装器默认同时安装 **Codex 对话面板**。没有安装 Codex 桌面版或只需要浏览器工作台时，关闭此选项即可。已有 ZIP 版面板会保留，请从面板的偏好设置更新。安装器包含 Node.js 和离线查看器，不需要管理员权限。
 
 <img src="docs/images/windows-setup.png" width="720" alt="AgentAtlas 玻璃安装器：选择安装位置、Codex 对话面板和桌面快捷方式">
 
