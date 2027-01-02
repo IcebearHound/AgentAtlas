@@ -2,15 +2,23 @@
 
 **在 Codex 旁一眼看清 Agent 刚做了什么、成效如何、还有什么没验证。** 路线树打开时就定位到最新分支，用编号和蓝色连线标出最近三个探索阶段。顺着分支看各条技术路线为什么试、为什么换、最后选了什么。点一条结果，就能回查当时的原话、补丁或检查。
 
-[在 Codex 中安装](docs/codex.md) · [快速上手](docs/quickstart.md) · [数据和证据说明](docs/evidence.md) · [下载最新版](https://github.com/IcebearHound/AgentAtlas/releases/latest)
+[下载 Windows x64 安装器](https://github.com/IcebearHound/AgentAtlas/releases/download/v0.1.0/AgentAtlas-0.1.0-Setup-x64.exe) · [在 Codex 中安装](docs/codex.md) · [快速上手](docs/quickstart.md) · [数据和证据说明](docs/evidence.md) · [其他版本](https://github.com/IcebearHound/AgentAtlas/releases/latest)
 
 <img src="docs/images/panel-decisions.png" width="590" alt="一个消息推送任务：短轮询太慢，代理不支持 WebSocket，最终用服务端推送并补上断线续传">
 
 示例中，短轮询能复用现有接口，但延迟达到 2.1 秒。WebSocket 支持双向通信，旧代理却不支持协议升级。服务端推送解决了延迟问题，重连时仍会丢消息。绿色分支继续往下，指向**服务端推送 → 增加断线续传**：P95 为 180 ms，重连后零丢失。
 
+## Windows 一键安装
+
+双击 `AgentAtlas-0.1.0-Setup-x64.exe`，选择安装位置，点 **安装并打开**。已包含 Node.js 和离线查看器，不需要管理员权限。想在 Codex 对话旁查看路线树，安装时同时勾选 **安装 Codex 对话面板**。已有 ZIP 版面板会保留，请从面板的偏好设置更新。
+
+<img src="docs/images/windows-setup.png" width="720" alt="AgentAtlas 玻璃安装器：选择安装位置、Codex 对话面板和桌面快捷方式">
+
+双击托盘图标重新打开工作台，右键可离线查看文件或退出本地服务。重装或搬迁前先退出托盘程序，再运行安装器。卸载时在 Windows 的 **已安装的应用** 中选择 AgentAtlas，或重开安装器点 **卸载应用**。默认保留 Codex 面板和偏好；勾选额外清理项后可以核对路径。会话、复盘和笔记不会删除。
+
 ## 在 Codex 对话旁打开
 
-从[正式版](https://github.com/IcebearHound/AgentAtlas/releases/latest)下载并解压 `AgentAtlas-0.0.10-codex.zip`，Windows 双击 `Install-Codex.cmd`。也可以在仓库根目录依次运行 `npm ci`、`npm run build`、`npm run codex:install`。安装一次，本机各项目共用。需要 Node.js 22.16+ 和支持对话应用的 Codex 桌面版。已装过面板的用户见[更新说明](docs/codex.md)。
+如果已在 Windows 安装器中勾选面板，直接从第 1 步开始。只需要面板或使用其他系统时，从[正式版](https://github.com/IcebearHound/AgentAtlas/releases/latest)下载并解压 `AgentAtlas-0.1.0-codex.zip`，Windows 双击 `Install-Codex.cmd`，其他系统运行 `node scripts/install-codex.mjs`。ZIP 版需要 Node.js 22.16+。两种方式都需要支持对话应用的 Codex 桌面版。已装过面板的用户见[更新说明](docs/codex.md)。
 
 1. 在对话右侧点 **＋ → 自定义 → 勾选 AgentAtlas → 完成**，然后点 **AgentAtlas**。
 2. 看到绿色 **本对话**，说明已按对话 ID 定位到本机记录。若记录尚未写入，面板会等待，不会打开同项目里时间最近的另一条对话。
@@ -35,7 +43,7 @@ Codex 面板、本地服务和 VS Code 扩展默认在启动后及前台运行�
 | 自动识别本机 Codex 记录 | 解压便携包。Windows 双击 `Start-AgentAtlas.cmd`，也可以把项目文件夹或 JSONL 拖到启动器上。其他平台运行 `node dist/server.cjs --open`。需要 Node.js 22.16+。 |
 | 不启动服务，只读一份文件 | 在浏览器打开 `dist/AgentAtlas.html`，拖入记录。可用 [样例文件](examples/cache-visibility.jsonl) 练习。 |
 
-GitHub 自动生成的 Source code 压缩包只含源码。要生成 Codex 安装包、VSIX、便携包和独立 HTML，请按[开发与打包](#开发与打包)运行 `npm run package`，产物保存在 `release/`。
+GitHub 自动生成的 Source code 压缩包只含源码。运行 [`npm run package`](#开发与打包) 生成 Codex 安装包、VSIX、便携包和独立 HTML，Windows 上还会生成安装器，产物保存在 `release/`。
 
 ![AgentAtlas 执行树示例，展示三条候选路线、两次失败及一次修正](docs/images/exploration.png)
 
@@ -84,12 +92,13 @@ npm start -- --open
 ```sh
 npm run verify
 npm run package
-npm run test:codex -- release/AgentAtlas-0.0.10-codex.zip
+npm run test:codex -- release/AgentAtlas-0.1.0-codex.zip
 npm run test:portable
-node scripts/test-extension.mjs release/AgentAtlas-0.0.10.vsix
+node scripts/test-extension.mjs release/AgentAtlas-0.1.0.vsix
 ```
 
-- 发布正式版时，将本次构建的两个 ZIP、VSIX、HTML、两个版本化的 `.cjs` 和 `agentatlas-latest.json` 一起上传为同一个 `v<版本>` 的 GitHub Release，全部就绪后再设为 Latest。清单记录三个更新包的字节数和 SHA-256，勿混用不同构建。
+- Windows x64 上也可用 `npm run package:windows` 单独构建安装器。需要 .NET Framework 4.8 和系统的 curl。首次构建下载并校验官方 Node.js Windows x64 发行包，后续从 `.local/setup-cache/` 复用。运行 `npm run test:windows` 在临时目录、独立注册表项和隔离的 Codex 环境验证实际 EXE，安装与卸载预览保存在 `.local/setup-preview/`。
+- 发布正式版时，将本次构建的 Windows 安装器、两个 ZIP、VSIX、HTML、两个版本化的 `.cjs` 和 `agentatlas-latest.json` 一起上传为同一个 `v<版本>` 的 GitHub Release，全部就绪后再设为 Latest。清单记录三个更新包的字节数和 SHA-256，勿混用不同构建。
 - `verify` 执行类型检查、核心测试、构建与 Playwright 端到端用例。Windows 优先使用已安装的 Chrome 或 Edge。没有可用浏览器时先运行 `npx playwright install chromium`，或用 `BROWSER_CHANNEL` 指定通道。
 - `test:codex` 在临时 `CODEX_HOME` 安装、更新和卸载服务，通过真实 Codex App Server 验证[对话入口](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#thread-entrypoint)、资源与工具。用浏览器沙箱模拟面板容器，验证同目录多对话选择、明确挂接的侧聊、实时追加、跨 5,000 行的方向还原与证据跳转、项目知识对照、对话树、选区草稿、复盘与导出。测试不进行推理或读取个人会话。
 - `test:portable` 将发布包解压到独立临时目录，核验单文件跟踪、增量更新、失败复盘、断网打开与导入。

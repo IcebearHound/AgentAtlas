@@ -60,3 +60,4 @@ try {
 } finally {
   await rm(stage,{recursive:true,force:true})
 }
+if (process.platform === 'win32') await import('./package-windows.mjs')

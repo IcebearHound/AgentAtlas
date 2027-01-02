@@ -1,0 +1,196 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+// Load the actual candidate and its resources, with private shortcuts, HKCU key and CODEX_HOME.
+internal static class WindowsChecks {
+    const BindingFlags All = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    static Assembly setup;
+    static string root, key, output, menu, desk, home;
+    static object Create(Assembly assembly, string name, params object[] args) {
+        return Activator.CreateInstance(assembly.GetType("Atlas."+name,true),All,null,args,null);
+    }
+    static object Model(Assembly assembly) { return Create(assembly,"Installation",key,desk,menu,root); }
+    static object Call(object item,string method,params object[] args) {
+        return item.GetType().GetMethod(method,All).Invoke(item,args);
+    }
+    static void Check(bool pass,string detail) { if (!pass) throw new Exception(detail); }
+    static T Get<T>(Window win,string name) { return (T)((FrameworkElement)win.Content).FindName(name); }
+    static void Click(Window w,string name) {
+        var button=Get<Button>(w,name);
+        Check(button.IsEnabled,"Disabled: "+name);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+    static void Render(Window w,string name) {
+        var view=(FrameworkElement)w.Content;
+        var size=new Size(1000,640);
+        view.Measure(size);
+        view.Arrange(new Rect(size));
+        view.UpdateLayout();
+        var target=new RenderTargetBitmap(1000,640,96,96,PixelFormats.Pbgra32);
+        target.Render(view);
+        var png=new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(target));
+        using (var f=File.Create(Path.Combine(output,name+".png"))) png.Save(f);
+    }
+    static void Submit(Window w) {
+        var task=(Task)Call(w,"Submit");
+        while (!task.IsCompleted) Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background,new Action(delegate {}));
+        task.GetAwaiter().GetResult();
+        Check(Get<TextBlock>(w,"Error").Text=="",Get<TextBlock>(w,"Error").Text);
+    }
+    static void Tray(Assembly app) {
+        string url=null;
+        var run=app.GetType("Atlas.Program").GetMethod("RunDesktop",BindingFlags.NonPublic|BindingFlags.Static);
+        Action<string> visit=delegate(string address) {
+            if (url!=null) {
+                Check(url==address,"Opened another service");
+                System.Windows.Forms.Application.ExitThread();
+                return;
+            }
+            url=address;
+            using (var client=new System.Net.WebClient { Proxy=null }) {
+                Check(client.DownloadString(url).Contains("AgentAtlas"),"No workbench");
+                Check(client.DownloadData(url+"topics.bin").Length>1000000,"No model weights");
+            }
+            run.Invoke(null,new object[]{new Action<string>(x=>{ throw new Exception("Tray duplicate"); })});
+        };
+        run.Invoke(null,new object[]{visit});
+        Check(url!=null,"No local URL");
+    }
+    static Action<int,string> report = (p,t)=> { if (p==100) Console.WriteLine("100%: " + t); };
+    static void ExpectError(Action action,string hint) {
+        try { action(); }
+        catch (TargetInvocationException ex) {
+            Check(ex.GetBaseException().Message.Contains(hint),ex.GetBaseException().Message);
+            return;
+        }
+        throw new Exception("Expected rejection: "+hint);
+    }
+    static void Test(string mode) {
+        Directory.CreateDirectory(menu);
+        Directory.CreateDirectory(desk);
+        Directory.CreateDirectory(home);
+        var candidate=Model(setup);
+        string opened=null;
+        var w=(Window)Create(setup,"SetupWindow",candidate,false,new Action<string>(path=>opened=path));
+        var location=Get<TextBox>(w,"Location");
+        location.Text=@"D:\Applications\AgentAtlas";
+        Render(w,"install");
+        location.Text=@"C:\";
+        Check(!Get<Button>(w,"Go").IsEnabled,"Accepted root");
+        Render(w,"invalid");
+        Click(w,"Reset");
+        Check(Get<Button>(w,"Go").IsEnabled,"Default invalid: "+Get<TextBlock>(w,"Space").Text);
+        var routes=w.GetType().GetProperty("Lights",All).GetValue(w);
+        Call(routes,"Motion",true,true);
+        Call(routes,"Pointer",new Point(453,103));
+        Render(w,"motion");
+        Click(w,"Motion");
+        Check(!(bool)routes.GetType().GetProperty("Playing",All).GetValue(routes),"Motion did not pause");
+        if (mode=="preview") return;
+
+        var folder=Path.Combine(root,"桌面程序 A");
+        var second=Path.Combine(root,"工作台 & B");
+        var target=Path.Combine(folder,"server.cjs");
+        var link=Path.Combine(desk,"AgentAtlas.lnk");
+        var start=Path.Combine(menu,"AgentAtlas.lnk");
+        var config=Path.Combine(home,"config.toml");
+        var panel=Path.Combine(home,"agentatlas","agentatlas-mcp.cjs");
+        File.WriteAllText(config,"project_root_markers = [\".git\"]\n");
+        Get<CheckBox>(w,"Panel").IsChecked=true;
+        location.Text=folder;
+        Submit(w);
+        Render(w,"success");
+        Check(opened==Path.GetFullPath(Path.Combine(folder,"AgentAtlas.exe")),"Wrong launch path: "+opened);
+        Check(File.Exists(link) && File.Exists(start) && File.Exists(panel),"Missing shortcuts or panel");
+        using (var entry=Registry.CurrentUser.OpenSubKey(key)) {
+            Check((string)entry.GetValue("UninstallString")=="\""+opened+"\" --uninstall","Wrong maintenance command");
+        }
+        Check(File.ReadAllText(config).Contains("mcp_servers.agentatlas"),"Registration");
+        Check(File.ReadLines(target).First().Contains(setup.GetName().Version.ToString(3)),"Server version");
+        var marker=Path.Combine(home,"agentatlas",".updates-disabled");
+        File.WriteAllText(marker,"");
+        var notes=Directory.CreateDirectory(Path.Combine(home,"agentatlas","routes")).FullName;
+        File.WriteAllText(Path.Combine(notes,"notes.json"),"{}");
+        File.WriteAllText(Path.Combine(folder,"mine.txt"),"preserve");
+        var current=Model(setup);
+        ExpectError(()=>Call(current,"Install",folder,false,true,
+            new Action<int,string>((p,t)=> { if(p==88)throw new IOException("rollback"); })),"rollback");
+        Check(File.Exists(link) && File.Exists(target),"Failed install lost shortcuts or desktop");
+        File.WriteAllText(target,"// AgentAtlas Portable v99.0.0\n");
+        ExpectError(()=>Call(current,"Install",folder,false,true,report),"更高版本");
+        File.WriteAllText(target,"// AgentAtlas Portable v0.0.1\n");
+        var runtime=Path.Combine(home,"agentatlas","desktop-runtime","node.exe");
+        File.Delete(runtime);
+        Call(current,"Install",folder,false,true,report);
+        Check(File.Exists(runtime),"Panel runtime not repaired");
+        Check(!File.Exists(link) && File.Exists(start),"Desktop opt out");
+        Call(Model(setup),"Install",second,true,false,report);
+        Check(!File.Exists(target) && File.Exists(Path.Combine(folder,"mine.txt")),"Relocation");
+        var copy=Path.Combine(second,"maintenance.exe");
+        File.Copy(Path.Combine(second,"AgentAtlas.exe"),copy);
+        var app=Assembly.LoadFile(copy);
+        Tray(app);
+        var installed=Model(app);
+        var maintenance=(Window)Create(app,"SetupWindow",installed,true);
+        Render(maintenance,"remove");
+        Click(maintenance,"All"); Click(maintenance,"Go");
+        Render(maintenance,"review");
+        Click(maintenance,"Back");
+        Check(Get<CheckBox>(maintenance,"RemovePanel").IsChecked==true,"Lost selection on return");
+        Check(File.Exists(Path.Combine(second,"AgentAtlas.exe")),"Review removed files");
+        Click(maintenance,"All");
+        Click(maintenance,"Go");
+        Submit(maintenance);
+        Check(!File.Exists(link) && !File.Exists(start) && File.Exists(panel) && File.Exists(marker),"Keep independent panel");
+        var clean=Model(setup);
+        var cleanup=(Window)Create(setup,"SetupWindow",clean,false);
+        Click(cleanup,"Uninstall");
+        Click(cleanup,"All");
+        Click(cleanup,"Go");
+        Render(cleanup,"cleanup");
+        Submit(cleanup);
+        string result=File.ReadAllText(config);
+        Check(!File.Exists(panel) && !File.Exists(marker) && result.Contains("project_root_markers") && !result.Contains("mcp_servers.agentatlas"),"Remove panel");
+        Check(File.Exists(Path.Combine(notes,"notes.json")),"Lost notes");
+        string foreign="[mcp_servers.agentatlas]\ncommand = \"existing-tool\"\n";
+        File.WriteAllText(config,foreign);
+        ExpectError(()=>Call(Model(setup),"Install",Path.Combine(root,"conflict"),true,true,report),"已有不同");
+        Check(!File.Exists(runtime) && !File.Exists(link) && !File.Exists(start) && File.ReadAllText(config)==foreign,
+            "Failed registration should leave the existing service untouched and roll back the desktop");
+        Check(Registry.CurrentUser.OpenSubKey(key)==null,"Stale uninstall entry");
+        Console.WriteLine("PASS: Windows setup, WPF, offline desktop, Codex, rollback, reinstall, move, shortcuts, removal and selective cleanup");
+    }
+
+    [STAThread]
+    public static int Main(string[] args) {
+        Console.OutputEncoding=System.Text.Encoding.UTF8;
+        setup=Assembly.LoadFile(args[0]);
+        root=args[1]; output=args[2];
+        desk=Path.Combine(root,"Desktop");
+        menu=Path.Combine(root,"Programs");
+        home=Environment.GetEnvironmentVariable("CODEX_HOME");
+        if (home!=Path.Combine(root,"本机 用户") || !Path.GetFileName(root).StartsWith("atlas-windows-")) return 2;
+        key=@"Software\AgentAtlasTest-"+Guid.NewGuid().ToString("N");
+        try {
+            var app=new Application();
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+            Test(args[3]);
+            app.Shutdown();
+            return 0;
+        } catch (Exception e) {
+            Console.Error.WriteLine(e);
+            return 1;
+        } finally { Registry.CurrentUser.DeleteSubKey(key,false); }
+    }
+}

@@ -4,10 +4,11 @@
 
 ## 选择入口
 
-- **Codex 桌面版**：解压单独的 `AgentAtlas-0.0.10-codex.zip`，Windows 双击 `Install-Codex.cmd`，其他系统运行 `node scripts/install-codex.mjs`。需要 Node.js 22.16+ 和 Codex CLI。在对话右侧点 **＋ → 自定义 → 勾选 AgentAtlas → 完成**。打开后看到“本对话”，说明已精确匹配。从 v0.0.9 或更早版本首次升级后重启 `agentatlas` MCP，再打开面板，顶部应显示 **v0.0.10**。
-- **VS Code 桌面版 1.106+**：从扩展页的更多操作中选“从 VSIX 安装”，选择 `AgentAtlas-0.0.10.vsix`。在可信工作区按 `Ctrl+Shift+P`，运行 **AgentAtlas: 打开探索工作台**。首次优先匹配打开的本地项目。想只看一个文件，可以右键本地的 `.jsonl` 或 `.ndjson`，选 **AgentAtlas: 跟踪 JSONL 会话**。
+- **Windows x64 桌面安装**：双击 `AgentAtlas-0.1.0-Setup-x64.exe`，选择目录，按需勾选 Codex 面板和桌面快捷方式，点 **安装并打开**。无需另装 Node.js。工作台在本机浏览器打开，双击托盘图标可重新打开，右键可退出服务。已勾选面板就不必再装 ZIP。
+- **只安装 Codex 面板**：解压单独的 `AgentAtlas-0.1.0-codex.zip`，Windows 双击 `Install-Codex.cmd`，其他系统运行 `node scripts/install-codex.mjs`。需要 Node.js 22.16+ 和 Codex CLI。在对话右侧点 **＋ → 自定义 → 勾选 AgentAtlas → 完成**。打开后看到“本对话”，说明已精确匹配。从 v0.0.9 或更早版本首次升级后重启 `agentatlas` MCP，再打开面板，顶部应显示 **v0.1.0**。
+- **VS Code 桌面版 1.106+**：从扩展页的更多操作中选“从 VSIX 安装”，选择 `AgentAtlas-0.1.0.vsix`。在可信工作区按 `Ctrl+Shift+P`，运行 **AgentAtlas: 打开探索工作台**。首次优先匹配打开的本地项目。想只看一个文件，可以右键本地的 `.jsonl` 或 `.ndjson`，选 **AgentAtlas: 跟踪 JSONL 会话**。
 - **本地应用**：解压整个便携包。在 Windows 双击 `Start-AgentAtlas.cmd`，也可以把项目文件夹或 JSONL 文件拖到启动器上。其他系统在解压目录运行 `node dist/server.cjs --open`。需要 Node.js 22.16+。终端显示的 127.0.0.1 地址只能从本机使用。按 `Ctrl+C` 停止。
-- **无需安装**：在浏览器中打开 `AgentAtlas-0.0.10.html` 或便携包中的 `dist/AgentAtlas.html`，拖入 Codex JSONL 文件或带完整事件的 JSON 快照。浏览器离线版不自动扫描本机，也不追踪文件追加。便携包中的 `examples/cache-visibility.jsonl` 可直接试用。
+- **无需安装**：在浏览器中打开 `AgentAtlas-0.1.0.html` 或便携包中的 `dist/AgentAtlas.html`，拖入 Codex JSONL 文件或带完整事件的 JSON 快照。浏览器离线版不自动扫描本机，也不追踪文件追加。便携包中的 `examples/cache-visibility.jsonl` 可直接试用。
 
 会话很多时，列表会随滚动分批显示。搜索框会查找全部已索引的会话，不用先滚到底。打开第一条真实记录时，程序会同时读取日志和本机主题模型，后续切换对话时复用模型。如果提示模型读取失败，仍可按原任务查看；请确认便携包解压完整，再重新打开会话。
 
