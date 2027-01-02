@@ -75,6 +75,7 @@ namespace Atlas {
         internal bool Independent { get { return !Managed && File.Exists(At(Panel,PanelFile)); } }
         internal bool HasPreference { get { return !Independent && File.Exists(Preference) && new FileInfo(Preference).Length == 0; } }
         internal bool CanRemove { get { return Installed || Managed || HasPreference; } }
+        internal string PanelMessage { get; private set; }
 
         static string Special(Environment.SpecialFolder id) { return Environment.GetFolderPath(id); }
         internal Installation() : this(RegistryPath, Special(Environment.SpecialFolder.DesktopDirectory),
@@ -254,6 +255,19 @@ namespace Atlas {
                 throw new IOException("面板目录已被占用，未覆盖。");
         }
 
+        void CheckDesktopClosed() {
+            string preferences = At(Home,".codex-global-state.sqlite");
+            if (!File.Exists(preferences)) return;
+            Plain(preferences);
+            try {
+                using (File.Open(preferences,FileMode.Open,FileAccess.Read,FileShare.None)) {}
+            } catch (IOException error) {
+                int code = error.HResult & 65535;
+                if (code != 32 && code != 33) throw;
+                throw new IOException("请先保存工作并完全退出 Codex，再重试。");
+            }
+        }
+
         // Use the same audited CLI registration, conflict detection and rollback as the ZIP.
         // Its node.exe stays in the panel directory if the user keeps the panel.
         void Codex(ZipArchive zip) {
@@ -269,12 +283,17 @@ namespace Atlas {
                 }
                 var info = Program.Hidden(At(Runtime,Node), "\"" + script + "\"" + (zip == null ? " --remove" : ""));
                 info.EnvironmentVariables["CODEX_HOME"] = Home;
+                info.EnvironmentVariables["AGENTATLAS_SETUP_REPORT"] = "1";
+                info.RedirectStandardOutput = true;
+                info.StandardOutputEncoding = Encoding.UTF8;
                 info.RedirectStandardError = true;
                 info.StandardErrorEncoding = Encoding.UTF8;
                 using (var worker = Process.Start(info)) {
+                    var message = worker.StandardOutput.ReadToEndAsync();
                     string error = worker.StandardError.ReadToEnd().Trim();
                     worker.WaitForExit();
                     if (worker.ExitCode != 0) throw new IOException(error == "" ? "Codex 面板配置失败。" : error);
+                    PanelMessage = message.GetAwaiter().GetResult().Trim();
                 }
             }
         }
@@ -288,6 +307,7 @@ namespace Atlas {
             Program.CheckStopped();
             VerifyRecord();
             Validate(dir,panel);
+            if (panel) CheckDesktopClosed();
             string id = Guid.NewGuid().ToString("N");
             report(2,"正在校验安装包");
             using (var data = Program.Resource("payload"))
@@ -348,6 +368,7 @@ namespace Atlas {
                 report(10,"正在检查所选内容");
                 if (panel) {
                     CheckPanel();
+                    CheckDesktopClosed();
                     if (!Managed) throw new IOException("未找到由本安装包管理的面板。");
                     using (File.Open(At(Runtime,Node),FileMode.Open,FileAccess.ReadWrite,FileShare.None)) {}
                 }

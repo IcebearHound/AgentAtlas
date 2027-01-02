@@ -104,7 +104,6 @@ namespace Atlas {
             panel.IsEnabled=!independent;
             panel.IsChecked=!independent;
             Label("PanelLabel").Text=independent ? "Codex 面板已单独安装" : model.Managed ? "同步更新 Codex 对话面板" : "安装 Codex 对话面板";
-            Label("PanelNote").Text=independent ? "本次安装不会改动已有面板" : model.Managed ? model.Panel : "需要 Codex 桌面版，只用工作台可关闭此项";
             panel.ToolTip=model.Panel + (model.Managed ? "" : "\n面板使用独立运行时，可单独保留。");
             location.Text=model.Current ?? model.Default;
             location.TextChanged += delegate { Validate(); };
@@ -162,6 +161,8 @@ namespace Atlas {
         }
         void Validate() {
             Error("");
+            Label("PanelNote").Text=!panel.IsEnabled ? "本次安装不会改动已有面板" :
+                panel.IsChecked==true ? "请先完全退出 Codex，安装时自动固定到「＋」菜单" : "只安装工作台，不改动 Codex";
             location.ToolTip=location.Text;
             var space=Label("Space");
             try { space.Text=model.Validate(location.Text,panel.IsChecked==true); valid=true; }
@@ -273,7 +274,7 @@ namespace Atlas {
             ShowPart("InstallPage",false); ShowPart("RemovePage",false); ShowPart("Back",false); ShowPart("Outcome",true);
             Title=Label("Heading").Text=uninstall ? (model.Installed ? "卸载完成" : "清理完成") : "安装完成";
             Label("Result").Text=uninstall ? "已移除所选内容。\n你的会话、复盘和笔记仍在原处。" :
-                "正在浏览器中打开工作台。\n"+(connect ? "在 Codex 对话右侧点「＋ → 自定义」，\n勾选 AgentAtlas 即可打开面板。" :
+                "正在浏览器中打开工作台。\n"+(connect ? model.PanelMessage :
                 "双击托盘图标可重新打开，右键可退出服务。");
             if (!uninstall) {
                 try { open(IO.Combine(Installation.Folder(path),"AgentAtlas.exe")); }

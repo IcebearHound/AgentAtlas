@@ -1,6 +1,6 @@
 # 在 Codex 对话旁打开 AgentAtlas
 
-装好后，在一条本机对话的右侧点 **＋ → 自定义 → 勾选 AgentAtlas → 完成**。点 **AgentAtlas** 打开路线树。标题旁的绿色 **本对话** 表示已按对话 ID 匹配。
+安装完成后，打开一条本机对话，在右侧点 **＋ → AgentAtlas** 打开路线树。标题旁的绿色 **本对话** 表示已按对话 ID 匹配。
 
 **从 v0.0.9 或更早版本首次升级**：运行新安装包，关闭旧的 AgentAtlas 标签页，在 Codex 的 MCP 设置中重启 `agentatlas`，再从 **＋ → AgentAtlas** 打开。看顶部是否显示 **v0.1.0**。如果还看不到版本号，说明旧界面仍在运行；请保存工作，完全退出 Codex 桌面端后再打开。自 0.0.8 起，面板发现本机已安装不同版本时也会在顶部提醒。
 
@@ -16,11 +16,13 @@
 
 需要支持对话应用的 Codex 桌面版和 Codex CLI。Windows 安装器已包含 Node.js；使用 ZIP 或源码需要自行安装 Node.js 22.16+。使用当前系统用户安装，不需要管理员权限。
 
-- **Windows x64 安装器**：打开 `AgentAtlas-0.1.0-Setup-x64.exe`，**安装 Codex 对话面板** 默认开启，直接点 **安装并打开**。面板在 `$CODEX_HOME/agentatlas/desktop-runtime` 使用独立的 Node.js，移除桌面应用时可保留面板。若提示面板已单独安装，请按原来的方式更新，不需要重复安装。
+- **Windows x64 安装器**：先登录一次 Codex 桌面版，保存工作并完全退出。打开 `AgentAtlas-0.1.0-Setup-x64.exe`，保留默认的 **安装 Codex 对话面板**，点 **安装并打开**。看到“已固定 Codex 面板”后重新打开 Codex，无需再去“自定义”勾选。面板在 `$CODEX_HOME/agentatlas/desktop-runtime` 使用独立的 Node.js，移除桌面应用时可保留面板。已单独安装的面板不由安装器接管。
 - **仅面板 ZIP**：完整解压 `AgentAtlas-0.1.0-codex.zip`。Windows 双击 `Install-Codex.cmd`；其他平台在解压目录运行 `node scripts/install-codex.mjs`。安装包已经包含界面和依赖，不用安装 npm 包。
 - **从源码安装**：在仓库根目录依次运行 `npm ci`、`npm run build`、`npm run codex:install`。
 
 安装程序通过 `codex mcp add` 注册名为 `agentatlas` 的本地 MCP 服务，使用安装时的 Node.js 绝对路径。程序保存在 `$CODEX_HOME/agentatlas/agentatlas-mcp.cjs`，未设置 `CODEX_HOME` 时使用用户目录的 `.codex`。安装完成后可以移动解压目录。再次安装可更新程序，不会重复注册或覆盖同名的其他服务。
+
+**自动固定的范围**：Windows 安装器还会更新 Codex 桌面版当前账号的本机快捷入口，保留其他入口及其顺序。此步骤依赖桌面版 26.1218 的本地偏好格式。安装器检测到配置正在使用时会提示退出重试；没有登录记录或格式不兼容时，只注册面板，不覆盖偏好。使用 ZIP、源码或未自动固定时，可在 **＋ → 自定义** 中勾选 **AgentAtlas**，点 **完成**。
 
 **找不到卡片？** 在 Codex 设置的 MCP 列表确认 `agentatlas` 已启用，重启该服务，再重新打开「新建标签页 → 自定义」。若客户端还在使用旧清单，保存工作后重启桌面端。若命令行提示找不到 Codex，可将环境变量 `AGENTATLAS_CODEX` 设为 Codex CLI 可执行文件的绝对路径后再安装。Windows 安装程序会在 PATH 中找不到 CLI 时尝试系统安装的 Codex 桌面版。
 

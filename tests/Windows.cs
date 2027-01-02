@@ -110,8 +110,13 @@ internal static class WindowsChecks {
         var panel=Path.Combine(home,"agentatlas","agentatlas-mcp.cjs");
         File.WriteAllText(config,"project_root_markers = [\".git\"]\n");
         location.Text=folder;
+        using (File.OpenRead(Path.Combine(home,".codex-global-state.sqlite"))) {
+            ExpectError(()=>Call(candidate,"Install",folder,true,true,report),"完全退出 Codex");
+            Check(!File.Exists(target) && !File.Exists(panel),"Changed an active profile");
+        }
         Submit(w);
         Render(w,"success");
+        Check(Get<TextBlock>(w,"Result").Text.Contains("已固定 Codex 面板"),Get<TextBlock>(w,"Result").Text);
         Check(opened==Path.GetFullPath(Path.Combine(folder,"AgentAtlas.exe")),"Wrong launch path: "+opened);
         Check(File.Exists(link) && File.Exists(start) && File.Exists(panel),"Missing shortcuts or panel");
         using (var entry=Registry.CurrentUser.OpenSubKey(key)) {
