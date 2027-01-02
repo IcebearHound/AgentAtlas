@@ -10,6 +10,10 @@
 .dialog-foot{border-top:1px solid var(--line);padding:15px 22px;justify-content:flex-end}
 .dialog-body{overflow:auto;padding:21px 23px;min-height:0}
 .dialog-body>.body-copy{margin-bottom:14px}
+.confirm-removal{width:min(420px,94vw)}
+.confirm-removal h2 svg{color:var(--red)}
+.confirm-removal p{line-height:1.8;color:var(--copy);overflow-wrap:anywhere}
+.confirm-removal .btn.danger:hover{color:var(--red);border-color:var(--red-soft);background:var(--red-bg)}
 .large-dialog{width:min(1000px,94vw)}
 .switch-dialog{width:min(820px,94vw)}
 .segment-coverage{position:relative;height:8px;background:var(--hover2);border-radius:6px;margin:12px 0 26px;overflow:hidden}
@@ -66,6 +70,9 @@
 .term-editor input:focus,.annotation-dialog input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--ring)}
 .annotation-dialog .form-label{gap:2px;font-weight:580}
 .term-editor small{font-weight:400}
+.term-editor .disclosure{margin-top:10px}
+.term-editor .disclosure-toggle{min-height:40px;padding-inline:7px;color:var(--primary)}
+.term-editor .disclosure label{margin-top:9px}
 .term-matches{color:var(--muted);background:var(--panel);margin-top:15px;border-radius:9px;padding:12px 15px;font-size:12px}
 .term-matches strong,.term-matches small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .term-matches strong{font-weight:540;margin-bottom:4px}
@@ -76,10 +83,23 @@
 .find-dialog .search-box{margin:15px 20px;min-height:40px;flex:none}
 .results{min-height:0;height:min(480px,62vh);padding:0 17px 19px}
 .results h4{font-size:12px;margin:11px 9px;color:var(--muted)}
+.results section+section{border-top:1px solid var(--faint);margin-top:6px}
+.results .text-button{padding:6px 9px}
+.results [aria-expanded=true] svg{transform:rotate(180deg)}
 .results .badge{font-size:11px}
+@media(max-width:440px){
+  .results{padding-inline:9px}
+  .results .result-row{gap:8px;padding:9px 7px}
+  .results .result-row b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere}
+}
 .results .badge svg{width:13px;height:13px}
 .filter-wrap{position:relative}
 .popover{position:absolute;right:0;top:calc(100% + 9px);z-index:20;border-radius:12px;border:1px solid var(--line);background:var(--paper);box-shadow:var(--shadow-pop);padding:12px;width:220px;animation:appear .15s}
+.filter-pop{max-height:calc(100vh - 135px);overflow:auto;overscroll-behavior:contain}
+.tool-options{padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--line)}
+.tool-option{width:100%;justify-content:flex-start;gap:9px;padding:10px 8px;border-radius:6px;font-size:13px}
+.tool-option:hover:not(:disabled){background:var(--hover)}
+.tool-option[aria-pressed=true],.tool-option[aria-expanded=true]{color:var(--primary)}
 .filter-pop .row{padding:5px 8px 9px;font-size:13px}
 .filter-pop>button{width:100%;padding:9px 8px;font-size:12px;color:var(--copy);gap:9px;border-radius:6px}
 .filter-pop>button small{margin-left:auto;line-height:1}
@@ -114,27 +134,45 @@
 .metric-table th{color:var(--copy);font-family:var(--font);font-weight:570;background:var(--panel)}
 .metric-table td:last-child{color:var(--deep)}
 @media(max-width:600px){.metric-table td,.metric-table th{padding:7px 5px;font-size:11px}}
-.setting{gap:15px;justify-content:space-between;font-size:13px;border-bottom:1px solid var(--faint);padding:14px 0}
-.setting:first-child{padding-top:0}
-.setting:last-child{border-bottom:0;padding-bottom:0}
-.setting small{margin-top:3px;display:block}
-.setting input,.setting svg{flex:none}
-.preferences fieldset{border:0;margin:0;padding:15px 0 0;min-width:0}
+/* Keep the header and first controls stationary as a section opens. */
+.preferences,.term-editor{--dialog-top:max(5vh,50vh - 238px);margin-block:var(--dialog-top) auto}
+.preferences .dialog-wrap,.term-editor .dialog-wrap{max-height:calc(95vh - var(--dialog-top) - 3px)}
+.preferences .dialog-body{padding:10px 15px 14px}
+.preferences fieldset{border:0;margin:0;padding:0;min-width:0}
+.preferences fieldset>label{border-bottom:1px solid var(--faint)}
+.preferences fieldset>.disclosure{border-top:1px solid var(--faint)}
+.setting,.disclosure-toggle{width:100%;gap:10px;color:var(--ink);font-size:13px;font-weight:560;text-align:left;cursor:pointer}
+.setting{padding:12px 9px}
+.setting small{display:block;font-weight:400;margin-top:2px}
+.setting input,.setting svg,.setting select{flex:none}
+.setting>svg,.disclosure-toggle>svg{color:var(--muted)}
+.setting select{min-width:108px;color:var(--copy);font-weight:450}
+.disclosure-toggle{display:flex;min-height:49px;padding:9px;border-radius:8px}
+.disclosure-toggle small{flex:1;text-align:right;white-space:normal;font-weight:450;overflow-wrap:anywhere}
+.disclosure-toggle svg:last-child{transition:transform .15s}
+.disclosure-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.disclosure-toggle[aria-expanded=true],.disclosure-toggle[aria-expanded=true] svg{color:var(--primary)}
+.disclosure-toggle:hover:not(:disabled),.tour-link:hover:not(:disabled){background:var(--hover)}
+.setting-details{margin:0 2px 10px;padding:13px 14px;border-radius:10px;background:var(--panel);animation:appear .14s}
+.setting-details p{font-size:13px;color:var(--copy);line-height:1.7;margin-bottom:10px}
+.setting-details .setting{border-top:1px solid var(--line);padding:12px 0 0;margin-top:12px}
+.setting-details .clear-data{color:var(--red);gap:6px;min-height:28px}
+.setting-details .btn{padding:8px 11px}
+.offline-version{display:block;text-align:center;padding:12px 0 0;border-top:1px solid var(--faint)}
 .release-banner{color:var(--deep);background:var(--tint)}
 .has-release{position:relative}
 .has-release:after{content:'';position:absolute;top:3px;right:3px;width:8px;height:8px;border-radius:50%;background:var(--primary);box-shadow:0 0 0 2px var(--paper)}
-.release-status{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--tint);border-radius:12px;padding:16px}
-.release-status strong{font-size:15px;color:var(--deep)}
-.release-status small{display:block;margin-top:4px;overflow-wrap:anywhere}
-.release-status .update-error{color:var(--red)}
+.release-status{display:flex;gap:12px;align-items:center;justify-content:space-between;overflow-wrap:anywhere}
+.release-status+.text-button{margin-top:8px}
+.preferences .update-error,.preferences .update-info{display:block;color:var(--primary)}
+.preferences .update-error{color:var(--red)}
 .preferences input[role=switch]{appearance:none;position:relative;width:36px;height:21px;border-radius:16px;background:var(--edge)}
 .preferences input[role=switch]:checked{background:#6655e9}
 .preferences input[role=switch]:before{content:'';position:absolute;left:3px;top:3px;border-radius:50%;width:15px;height:15px;background:white;box-shadow:0 1px 3px #12112533}
 .preferences input[role=switch]:checked:before{left:18px}
 .preferences input[role=switch]:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
-.tour-link{width:100%;color:var(--primary);justify-content:flex-start;gap:8px;font-weight:600}
-.tour-link svg:last-child{margin-left:auto}
-.tour-link:hover{color:var(--deep)}
+.tour-link{min-height:49px;border-radius:8px}
+.tour-link kbd{margin-left:auto;font-size:11px;color:var(--muted);padding:1px 5px;border:1px solid var(--line);border-radius:4px}
 .tour-visual{display:flex;justify-content:center;background:radial-gradient(var(--dots) 1px, transparent 1px) 0 0/13px 13px,var(--canvas);border:1px solid var(--line);border-radius:12px;padding:12px}
 .tour-visual svg{width:min(100%,340px);font-size:13px}
 .tour-progress{display:flex;gap:5px;margin:11px 0 6px}
@@ -145,7 +183,7 @@
 .atlas-guide section h2 svg{color:var(--green)}
 .atlas-guide p{font-size:14px;color:var(--copy);line-height:1.8;margin-top:8px;min-height:5.4em}
 .atlas-guide .text-button{margin-right:auto}
-@media(max-width:380px){.release-status{padding:12px;gap:6px}.release-status .btn,.atlas-guide .btn{padding:8px 10px}.top-actions .guide-action{display:none}}
+@media(max-width:380px){.preferences .dialog-body{padding-inline:9px}.release-status{gap:6px}.release-status .btn,.atlas-guide .btn{padding:8px 10px}.top-actions .guide-action{display:none}}
 
 .review-dialog{width:min(790px,94vw)}
 .review-nav{margin-bottom:19px;gap:5px}

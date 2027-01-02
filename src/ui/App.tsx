@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, ChevronsRight, CircleAlert, Compass, Download, FileJson, FolderClosed, GitCompareArrows, History, ListFilter, LoaderCircle, LocateFixed, MessageSquareText, Network, PanelRightClose, PanelRightOpen, Search, Settings2, Upload, Workflow, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, ChevronsRight, CircleAlert, Compass, Download, Ellipsis, FileJson, FolderClosed, GitCompareArrows, History, ListFilter, LoaderCircle, LocateFixed, MessageSquareText, Network, PanelRightClose, PanelRightOpen, Search, Settings2, Upload, Workflow, X } from 'lucide-react'
 import { buildAtlas } from '../core/tree.ts'
 import { associate, forgetTerm, linkableChecks, marksFor, withMark } from '../core/frontier.ts'
 import { NO_TERMS, type ProjectTerm } from '../core/terms.ts'
@@ -121,6 +121,13 @@ export function App({ recover }: { recover: boolean }) {
   const [people, setPeople] = useState(false)
   const [filter, filterBy] = useState<NodeStatus[]>([])
   const [popover, pop] = useState(false)
+  const [compactTools, setCompactTools] = useState(() => matchMedia('(max-width: 625px)').matches)
+  useEffect(() => {
+    const media = matchMedia('(max-width: 625px)')
+    const resize = () => { setCompactTools(media.matches); pop(false) }
+    media.addEventListener('change', resize)
+    return () => media.removeEventListener('change', resize)
+  }, [])
   const [pin, compare] = useState<string>()
   const [pair, setPair] = useState<[string, string]>()
   const [wide, focus] = useState(false)
@@ -128,6 +135,10 @@ export function App({ recover }: { recover: boolean }) {
   const [toast, notify] = useState(window.atlasResume ? '已更新至 v' + ATLAS_VERSION : '')
   const file = useRef<HTMLInputElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
+  const closeTools = () => {
+    pop(false)
+    popoverRef.current?.querySelector('button')?.focus()
+  }
   const storageError = () => notify('仅本次生效：本地存储不可用。')
   useEffect(() => {
     window.addEventListener('atlas:storage-error', storageError)
@@ -454,7 +465,7 @@ export function App({ recover }: { recover: boolean }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); runSearch(); return }
       if (e.ctrlKey || e.metaKey || e.altKey) return
       if (e.key === 'Escape') {
-        if (popover) pop(false)
+        if (popover) closeTools()
         else if (pin) compare(undefined)
         else if (wide) expand()
         else if (project != null) overview(undefined)
@@ -462,7 +473,7 @@ export function App({ recover }: { recover: boolean }) {
         else if (goalKnowledge && back) back()
         else if (inspecting) inspect(false)
       }
-      if (project != null || !hasEvents || routes || messages || goalKnowledge) return
+      if (popover || project != null || !hasEvents || routes || messages || goalKnowledge) return
       if (e.key === 'f' && view === 'tree') expand()
       if (!scopedCanvas && !book.sides.onlySide && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         e.preventDefault(); step(player.index + (e.key === 'ArrowLeft' ? -1 : 1))
@@ -483,6 +494,16 @@ export function App({ recover }: { recover: boolean }) {
     closeSearch: () => searchRoutes(false), chosen: routeId, select: id => { selectRoute(id); selectMethod(undefined) },
   }
   const pending = source.catalog.threadState === 'pending'
+  const toolsMenu = view === 'tree' && !goalCanvas && compactTools
+  const compareButton = <button className={toolsMenu ? 'tool-option' : 'action' + (pin ? ' on' : '')}
+    title="与当前节点对比" aria-label="对比节点" aria-pressed={!!pin} disabled={nodes.length < 2}
+    onClick={() => { if (toolsMenu) closeTools(); startCompare() }}>
+    <GitCompareArrows /><span>{toolsMenu ? pin ? '取消对比' : '对比节点' : '对比'}</span>
+  </button>
+  const inspectorButton = <button className={toolsMenu ? 'tool-option' : 'icon'} aria-label="切换详情面板" title="切换详情面板"
+    aria-expanded={inspecting} onClick={() => { if (toolsMenu) closeTools(); inspect(!inspecting) }}>
+    {inspecting ? <PanelRightClose /> : <PanelRightOpen />}{toolsMenu && (inspecting ? '关闭详情面板' : '打开详情面板')}
+  </button>
   if (placeholder) return <div className="loading"><LoaderCircle className="spin" />正在读取本机记录…</div>
   return <BranchNotes.Provider value={notes}><main className={`app ${wide ? 'focus-mode' : ''} ${inspecting && view !== 'journal' && project == null && hasEvents ? 'inspecting' : ''}`}
     onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); drag(true) } }}
@@ -526,9 +547,9 @@ export function App({ recover }: { recover: boolean }) {
         <button className={updates.pending ? 'icon has-release' : 'icon'} title={updates.pending ? '可更新至 v' + updates.pending : '偏好设置'} aria-label="偏好设置" onClick={() => openModal('settings')}><Settings2 /></button>
       </div>
     </header>}
-    {panel && <BuildNotice settings={() => openModal('settings')}/>}
+    {panel && <BuildNotice settings={() => openModal('updates')}/>}
     {!wide && updates.pending && !updates.installed && <div className="banner release-banner" role="status">
-      AgentAtlas v{updates.pending} 可用<button className="text-button" onClick={() => openModal('settings')}>查看更新<ChevronRight size={13}/></button>
+      AgentAtlas v{updates.pending} 可用<button className="text-button" onClick={() => openModal('updates')}>查看更新<ChevronRight size={13}/></button>
     </div>}
     {project == null && !wide && !waiting && <div className="viewbar">
       <nav aria-label="视图" className="view-tabs">
@@ -550,16 +571,19 @@ export function App({ recover }: { recover: boolean }) {
           {operations ? <Workflow/> : <ListTree/>}<span>{operations ? '目标画布' : '操作明细'}</span>
         </button>}
         {view === 'tree' && !goalCanvas && <>
-          <div ref={popoverRef} className="filter-wrap">
-            <button className={`action ${filter.length || popover ? 'on' : ''}`} aria-label="筛选" title="按状态筛选" onClick={() => pop(!popover)}>
-              <ListFilter /><span>筛选</span>{!!filter.length && <b>{filter.length}</b>}</button>
-            {popover && <FilterMenu set={filterNodes} value={filter} nodes={nodes} />}
+          <div ref={popoverRef} className="filter-wrap" onBlur={e => {
+            if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) pop(false)
+          }}>
+            <button className={`action ${filter.length || popover || toolsMenu && pin ? 'on' : ''}`} aria-expanded={popover}
+              aria-label={toolsMenu ? '更多执行工具' : '筛选'} title={toolsMenu ? '对比、详情与状态筛选' : '按状态筛选'} onClick={() => pop(!popover)}>
+              {toolsMenu ? <Ellipsis /> : <><ListFilter /><span>筛选</span></>}{!!filter.length && <b>{filter.length}</b>}</button>
+            {popover && <FilterMenu set={filterNodes} value={filter} nodes={nodes}>
+              {toolsMenu && <div className="tool-options">{compareButton}{inspectorButton}</div>}
+            </FilterMenu>}
           </div>
-          <button className={`action ${pin ? 'on' : ''}`} title="与当前节点对比" aria-label="对比节点" onClick={startCompare} disabled={nodes.length < 2}>
-            <GitCompareArrows /><span>对比</span></button>
+          {!toolsMenu && compareButton}
         </>}
-        {(view === 'tree' || view === 'knowledge' && detailed) && <><i className="divider" />
-          <button className="icon" aria-label="切换详情面板" title="切换详情面板" onClick={() => inspect(!inspecting)}>{inspecting ? <PanelRightClose /> : <PanelRightOpen />}</button></>}
+        {!toolsMenu && (view === 'tree' || view === 'knowledge' && detailed) && <><i className="divider" />{inspectorButton}</>}
       </div>
     </div>}
     {project == null && overviewView && <SideScope sides={book.sides} change={value => {
@@ -658,7 +682,7 @@ export function App({ recover }: { recover: boolean }) {
     {modal === 'switch' && <SessionPicker source={source} close={close} open={open} upload={upload} project={key => { close(); overview(key) }} />}
     {modal === 'seek' && <SegmentPicker segment={source.segment} close={close} jump={seek} />}
     {modal === 'guide' && <Guide close={close} sample={() => open(sampleTrace.session)}/>}
-    {modal === 'settings' && <Preferences settings={settings} guide={() => openModal('guide')} updates={updates} change={updateSettings} close={close} connected={source.catalog.connected}
+    {(modal === 'settings' || modal === 'updates') && <Preferences settings={settings} guide={() => openModal('guide')} updates={updates} showUpdates={modal === 'updates'} change={updateSettings} close={close} connected={source.catalog.connected}
       trace={source.catalog.sessions[0]?.source === 'trace'} count={source.catalog.sessions.length}
       reset={() => { setSettings(defaultSettings); correct({}); saveNotes({}); saveMarks({}); saveChecks({}); saveTerms({}); saveSample(demoMarks); source.follow(true); notify('已清除本地标注与偏好') }} />}
     {modal === 'note' && node && <NoteEditor node={node} close={close} save={value => {

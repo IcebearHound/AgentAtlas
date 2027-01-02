@@ -184,6 +184,9 @@ try {
   try {
     await expect(p.getByText('正在等待本对话的记录')).toBeVisible()
     await expect(p.locator('.build-notice')).toContainText('本机已安装 '+updatedBuild)
+    await action('查看设置').click()
+    await expect(action('版本与更新')).toHaveAttribute('aria-expanded','true')
+    await action('关闭弹窗').click()
     updatedBuild = undefined
     await expect(p.locator('body')).not.toContainText('不要自动打开的同目录会话')
     const events=trace(thread.id,cwd)
@@ -335,6 +338,9 @@ try {
   await expect(p.locator('.route-board')).not.toContainText('npm test')
   await action('偏好设置').click()
   await expect(p.getByRole('dialog')).toContainText('AgentAtlas ' + version)
+  await expect(action('版本与更新')).toContainText('仅手动检查')
+  await shot('preferences')
+  await action('版本与更新').click()
   await expect(p.getByRole('switch',{ name:'自动检查更新' })).not.toBeChecked()
   await shot('settings')
   await action('关闭弹窗').click()

@@ -1,6 +1,6 @@
-import { useContext, useMemo, useState } from 'react'
+import { useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BranchNotes, useBranchName } from './BranchNotes.tsx'
-import { Check, CircleAlert, Copy, Download, FileJson, FileText, GitCompareArrows, GitFork, Network, RotateCcw, Search, X } from 'lucide-react'
+import { Check, ChevronDown, CircleAlert, Copy, Download, FileJson, FileText, GitCompareArrows, GitFork, Network, RotateCcw, Search, X } from 'lucide-react'
 import { duration, brief, type Atlas, type Branch, type Entry, type LinkEdit, type Marks, type NodeStatus, type Relation, type Segment } from '../core/types.ts'
 import { facts } from '../core/tree.ts'
 import { promptFor, report } from '../core/report.ts'
@@ -11,17 +11,43 @@ import { Diff } from './Evidence.tsx'
 import { searchEntries } from './Journal.tsx'
 
 type Close = { close: () => void }
+
+function ResultGroup<T>({ title, items, preview, children }: {
+  title: string; items: T[]; preview: boolean; children: (item: T) => ReactNode
+}) {
+  const [limit, more] = useState(preview ? 2 : 40)
+  const id = useId()
+  if (!items.length) return null
+  const expanded = limit > 2
+  return <section>
+    <div className="row between">
+      <h4>{title} · {items.length}</h4>
+      {preview && items.length > 2 && <button className="text-button" aria-controls={id} aria-expanded={expanded}
+        aria-label={(expanded ? '收起' : '展开') + title} onClick={() => more(expanded ? 2 : 40)}>
+        {expanded ? '收起' : '展开'}<ChevronDown size={14}/>
+      </button>}
+    </div>
+    <div id={id}>
+      {items.slice(0, limit).map(children)}
+      {expanded && items.length > limit && <button className="text-button" onClick={() => more(limit + 40)}>
+        显示更多{title}（{limit} / {items.length}）
+      </button>}
+    </div>
+  </section>
+}
+
 export function FindDialog({ atlas, entries, select, concept, evidence, close }: Close & {
   atlas: Atlas; entries: Entry[]; select: (id: string) => void; concept: (id: string) => void; evidence: (e: Entry) => void
 }) {
   const [query, search] = useState('')
+  const input = useRef<HTMLInputElement>(null)
   const term = query.toLowerCase().trim()
   const name = useBranchName()
   const notes = useContext(BranchNotes)
   const nodes = atlas.nodes.filter(n => [n.title, n.label, n.hypothesis, name(n), notes[n.id]?.text].some(s => s?.toLowerCase().includes(term)))
   const concepts = atlas.concepts.filter(c => (c.label + c.group).toLowerCase().includes(term))
   const found = useMemo(() => searchEntries(entries, query), [entries, query])
-  const [limit, more] = useState(10)
+  const preview = [nodes, concepts, found].filter(group => group.length).length > 1
   const choose = () => {
     if (nodes[0]) select(nodes[0].id)
     else if (concepts[0]) concept(concepts[0].id)
@@ -30,33 +56,35 @@ export function FindDialog({ atlas, entries, select, concept, evidence, close }:
     close()
   }
   return <Dialog title="搜索当前会话" icon={Search} close={close} className="find-dialog">
-    <label className="search-box"><Search /><input data-initial value={query} onChange={e => { search(e.target.value); more(10) }}
+    <label className="search-box"><Search /><input data-initial ref={input} value={query} onChange={e => search(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) choose() }} placeholder="节点、概念、命令或文件…" />
-      {query && <button aria-label="清空搜索" className="icon small" onClick={() => search('')}><X /></button>}</label>
-    <div className="results">
-      {!!nodes.length && <h4>探索节点 · {nodes.length}</h4>}
-      {nodes.slice(0, limit).map(n => <button className="result-row" key={n.id} onClick={() => { select(n.id); close() }}>
-        <GitFork /><span className="branch-tag">{n.label}</span><b className="grow">{name(n)}</b><Badge node={n} /></button>)}
-      {!!concepts.length && <h4>知识概念 · {concepts.length}</h4>}
-      {concepts.slice(0, limit).map(c => <button className="result-row" key={c.id} onClick={() => { concept(c.id); close() }}><Network /><b className="grow">{c.label}</b><small>{c.group}</small></button>)}
-      {!!found.length && <h4>事件与证据 · {found.length}</h4>}
-      {found.slice(0, limit).map(e => {
+      {query && <button aria-label="清空搜索" className="icon small" onClick={() => { search(''); input.current?.focus() }}><X /></button>}</label>
+    <div className="results" key={term}>
+      <ResultGroup title="探索节点" items={nodes} preview={preview}>{n =>
+        <button className="result-row" key={n.id} onClick={() => { select(n.id); close() }}>
+          <GitFork /><span className="branch-tag">{n.label}</span><b className="grow">{name(n)}</b><Badge node={n} /></button>}
+      </ResultGroup>
+      <ResultGroup title="知识概念" items={concepts} preview={preview}>{c =>
+        <button className="result-row" key={c.id} onClick={() => { concept(c.id); close() }}>
+          <Network /><b className="grow">{c.label}</b><small>{c.group}</small></button>}
+      </ResultGroup>
+      <ResultGroup title="事件与证据" items={found} preview={preview}>{e => {
         const Icon = ACTIONS[e.kind][1]
         return <button className="result-row" key={e.id} onClick={() => { evidence(e); close() }}><Icon /><b className="grow">{e.title}</b><small>{formatTime(e.time)}</small></button>
-      })}
+      }}</ResultGroup>
       {!nodes.length && !found.length && !concepts.length && <Blank icon={Search} title="没有找到结果" hint="仅搜索当前已载入且回放进度内的记录。" />}
-      {Math.max(nodes.length, concepts.length, found.length) > limit && <button className="text-button" onClick={() => more(limit + 40)}>显示更多</button>}
     </div>
   </Dialog>
 }
 
-export function FilterMenu({ value, set, nodes }: { value: NodeStatus[]; set: (v: NodeStatus[]) => void; nodes: Branch[] }) {
+export function FilterMenu({ value, set, nodes, children }: { value: NodeStatus[]; set: (v: NodeStatus[]) => void; nodes: Branch[]; children?: ReactNode }) {
   return <div className="popover filter-pop">
+    {children}
     <div className="row between"><b>按状态筛选</b><button className="text-button" onClick={() => set([])}>重置</button></div>
     {statusKeys.map(key => {
       const status = STATUS[key]
       const count = nodes.filter(n => !n.isRoot && n.status === key).length
-      return <button key={key} disabled={!count && !value.includes(key)} className={status.tone} onClick={() => set(value.includes(key) ? value.filter(v => v !== key) : [...value, key])}>
+      return <button key={key} disabled={!count && !value.includes(key)} aria-pressed={value.includes(key)} className={status.tone} onClick={() => set(value.includes(key) ? value.filter(v => v !== key) : [...value, key])}>
         <span className={value.includes(key) ? 'box checked' : 'box'}>{value.includes(key) && <Check size={12} />}</span>
         {key === 'observed' ? '已记录 / 已执行' : key === 'failed' ? '失败' : status.label}
         <small>{count}</small></button>

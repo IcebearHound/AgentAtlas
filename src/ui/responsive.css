@@ -108,7 +108,7 @@
   .dialog-foot .text-button svg{display:none}
 }
 @media(max-width:365px){
-  .sample-badge,.viewbar .view-tools>.icon,.queue svg,.dialog-foot .checkbox+button svg{display:none}
+  .sample-badge,.queue svg,.dialog-foot .checkbox+button svg{display:none}
   .view-tabs{gap:6px}.map-meta,.view-tabs button{font-size:11px}.canvas-toolbar .icon{width:27px}
 }
 @media(max-height:520px){

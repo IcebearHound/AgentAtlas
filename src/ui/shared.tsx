@@ -1,14 +1,14 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import { Activity, ArrowLeftRight, BadgeCheck, Binary, BookOpen, BrainCircuit, Check,
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { Activity, ArrowLeftRight, BadgeCheck, Binary, BookOpen, BrainCircuit, Check, ChevronDown,
   CircleDashed, CircleHelp, CircleX, Code2, Database, FilePenLine, FileSearch, Gauge, GitBranch,
   GitFork, GitPullRequestArrow, Globe, Lightbulb, ListChecks, MessageSquareText, Microscope, Network,
   OctagonPause, RotateCcw, ScanSearch, Search, ShieldCheck, SlidersHorizontal, Sparkles, SquareTerminal,
-  TestTubeDiagonal, Timer, UserRound, Wrench, X, type LucideIcon } from 'lucide-react'
+  TestTubeDiagonal, Timer, Trash2, UserRound, Wrench, X, type LucideIcon } from 'lucide-react'
 import { isAction, type Action, type Branch, type EvidenceLevel, type Mastery, type NodeStatus, type Provenance, type Relation } from '../core/types.ts'
 
 export type View = 'directions' | 'tree' | 'knowledge' | 'messages' | 'journal'
 export type Detail = 'overview' | 'evidence' | 'diff'
-export type DialogType = 'switch' | 'guide' | 'settings' | 'relation' | 'revisit' | 'compare' | 'search' | 'export' | 'terms' | 'checks' | 'failures' | 'seek' | 'note' | null
+export type DialogType = 'switch' | 'guide' | 'settings' | 'updates' | 'relation' | 'revisit' | 'compare' | 'search' | 'export' | 'terms' | 'checks' | 'failures' | 'seek' | 'note' | null
 
 export const STATUS: Record<NodeStatus, { label: string; icon: LucideIcon; tone: string }> = {
   passed: { label: '检查通过', icon: BadgeCheck, tone: 'green' },
@@ -107,10 +107,40 @@ export function Brand({ compact = false }: { compact?: boolean }) {
   </span>
 }
 
-export function Dialog({ title, icon: Icon, children, close, className = '', footer }:
-  { title: string; icon?: LucideIcon; children: ReactNode; close: () => void; className?: string; footer?: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null)
+export function Disclosure({ title, icon: Icon, summary, open, toggle, children }: {
+  title: string; icon?: LucideIcon; summary?: ReactNode; open: boolean; toggle: () => void; children: ReactNode
+}) {
+  const id = useId()
+  const section = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    if (open) section.current?.scrollIntoView({ block: 'nearest' })
+  }, [open])
+  return <div ref={section} className="disclosure">
+    <button type="button" className="disclosure-toggle" aria-expanded={open} aria-controls={id}
+      aria-label={title} aria-describedby={summary ? id + '-summary' : undefined} onClick={toggle}>
+      {Icon && <Icon size={17} />}<span>{title}</span>
+      <small id={id + '-summary'}>{summary}</small><ChevronDown size={16} />
+    </button>
+    <div id={id} hidden={!open}>{open && children}</div>
+  </div>
+}
+
+export function ConfirmRemoval({ title, children, cancel, confirm, action = '确认移除' }: {
+  title: string; children: ReactNode; cancel: () => void; confirm: () => void; action?: string
+}) {
+  const description = useId()
+  return <Dialog title={title} icon={Trash2} close={cancel} className="confirm-removal" describedBy={description} footer={<>
+    <button data-initial className="btn" onClick={cancel}>取消</button>
+    <button className="btn danger" onClick={confirm}>{action}</button>
+  </>}>
+    <p id={description}>{children}</p>
+  </Dialog>
+}
+
+export function Dialog({ title, icon: Icon, children, close, className = '', footer, describedBy }:
+  { title: string; icon?: LucideIcon; children: ReactNode; close: () => void; className?: string; footer?: ReactNode; describedBy?: string }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
     const el = ref.current!
     el.showModal()
     window.dispatchEvent(new Event('atlas:dialog'))
@@ -119,7 +149,7 @@ export function Dialog({ title, icon: Icon, children, close, className = '', foo
     return () => el.close()
   }, [])
   return <dialog ref={ref} className={'dialog ' + className} onCancel={e => { e.preventDefault(); close() }}
-    onClick={e => { if (e.target === e.currentTarget) close() }} aria-label={title}>
+    onClick={e => { if (e.target === e.currentTarget) close() }} aria-label={title} aria-describedby={describedBy}>
     <div className="dialog-wrap">
       <header className="dialog-title"><h2>{Icon && <Icon size={19} />}{title}</h2>
         <button className="icon" onClick={close} aria-label="关闭弹窗"><X /></button></header>
