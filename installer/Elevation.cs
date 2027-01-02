@@ -150,14 +150,14 @@ namespace Atlas {
                 SecurityIdentifier admin;
                 using (var me = WindowsIdentity.GetCurrent()) admin = me.User;
                 if (!Trusted((SecurityIdentifier)acl.GetOwner(typeof(SecurityIdentifier)),admin))
-                    throw new IOException("目录归属不明，请换用默认位置。");
+                    throw new IOException("目录归属不明，请改用个人目录。");
                 const FileSystemRights write = FileSystemRights.Write | FileSystemRights.Delete |
                     FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
                 foreach (FileSystemAccessRule rule in rules) {
                     if (rule.AccessControlType!=AccessControlType.Allow || (rule.FileSystemRights & write)==0 ||
                         (rule.PropagationFlags & PropagationFlags.InheritOnly)!=0) continue;
                     if (!Trusted((SecurityIdentifier)rule.IdentityReference,admin))
-                        throw new IOException("目录允许其他用户写入，请换用默认位置。");
+                        throw new IOException("目录允许其他用户写入，请改用个人目录。");
                 }
             }
             static bool Trusted(SecurityIdentifier sid,SecurityIdentifier admin) {
@@ -198,7 +198,7 @@ namespace Atlas {
                         Verb="runas",UseShellExecute=true,WorkingDirectory=Environment.SystemDirectory
                     });
                 } catch (Win32Exception e) {
-                    if (e.NativeErrorCode==1223) throw new IOException("已取消授权。可恢复默认目录，或重试并允许管理员操作。");
+                    if (e.NativeErrorCode==1223) throw new IOException("已取消授权。可改用个人目录，或重试并允许管理员操作。");
                     throw;
                 }
                 if (process==null) throw new IOException("未启动管理员文件操作。");

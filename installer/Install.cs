@@ -76,7 +76,7 @@ namespace Atlas {
         const string Terms = "NODE-LICENSE.txt";
         static readonly string[] Files = { Exe, Node, Terms, "server.cjs", "AgentAtlas.html", "LICENSE.txt", "THIRD_PARTY_NOTICES.txt" };
         readonly string key, desktop, startMenu, token;
-        internal readonly string Default, Home, Panel, Runtime, Preference, Current, Version;
+        internal readonly string Default, Personal, Home, Panel, Runtime, Preference, Current, Version;
         internal static bool Same(string a, string b) { return string.Equals(a,b,StringComparison.OrdinalIgnoreCase); }
         internal static string At(string path, string leaf) { return Path.Combine(path,leaf); }
         internal bool Installed { get { return !string.IsNullOrEmpty(Current); } }
@@ -88,14 +88,21 @@ namespace Atlas {
         internal string PanelMessage { get; private set; }
 
         static string Special(Environment.SpecialFolder id) { return Environment.GetFolderPath(id); }
+        // Pick a volume, not a permission level. The product directory may not exist yet.
+        internal static string PreferredDrive() {
+            var drive = new DriveInfo(@"D:\");
+            return drive.DriveType == DriveType.Fixed && drive.IsReady ? drive.Name : null;
+        }
         internal Installation() : this(RegistryPath, Special(Environment.SpecialFolder.DesktopDirectory),
-            Special(Environment.SpecialFolder.Programs), At(Special(Environment.SpecialFolder.LocalApplicationData), "Programs")) {}
+            Special(Environment.SpecialFolder.Programs), At(Special(Environment.SpecialFolder.LocalApplicationData), "Programs"),
+            PreferredDrive()) {}
 
-        internal Installation(string subkey, string desk, string programs, string apps) {
+        internal Installation(string subkey, string desk, string programs, string apps, string preferredDrive = null) {
             key = subkey;
             desktop = At(desk,"AgentAtlas.lnk");
             startMenu = At(programs,"AgentAtlas.lnk");
-            Default = At(apps,"AgentAtlas");
+            Personal = At(apps,"AgentAtlas");
+            Default = preferredDrive == null ? Personal : At(At(preferredDrive,"Program Files"),"AgentAtlas");
             Home = Path.GetFullPath(Environment.GetEnvironmentVariable("CODEX_HOME") ?? At(Special(Environment.SpecialFolder.UserProfile),".codex"));
             Panel = At(Home,"agentatlas");
             Runtime = At(Panel,"desktop-runtime");
@@ -137,7 +144,7 @@ namespace Atlas {
             if (dir.Length < 4 || dir.Length > 190 || dir[1] != ':' || dir[2] != '\\' || !char.IsLetter(dir[0]) ||
                 dir.Substring(3).Split('\\').Any(n => n.Length == 0 || n.TrimEnd(' ','.') != n || n.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
                     System.Text.RegularExpressions.Regex.IsMatch(n, @"(?i)^(con|prn|aux|nul|com\d|lpt\d)(\.|$)")))
-                throw new IOException("请输入本机文件夹的完整路径，例如 D:\\AgentAtlas。");
+                throw new IOException(@"请输入完整路径，例如 D:\Program Files\AgentAtlas。");
             dir = Path.GetFullPath(dir);
             if (new DriveInfo(dir.Substring(0,1)).DriveType != DriveType.Fixed) throw new IOException("请选择本机固定磁盘。");
             Plain(dir);
@@ -202,7 +209,7 @@ namespace Atlas {
         }
 
         void VerifyRecord() {
-            var latest = new Installation(key,Path.GetDirectoryName(desktop),Path.GetDirectoryName(startMenu),Path.GetDirectoryName(Default));
+            var latest = new Installation(key,Path.GetDirectoryName(desktop),Path.GetDirectoryName(startMenu),Path.GetDirectoryName(Personal));
             if (latest.token != token || !Same(latest.Current,Current)) throw new IOException("安装记录已更改，请重新打开安装程序。");
             if (!Installed) return;
             Folder(Current);

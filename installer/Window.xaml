@@ -137,6 +137,12 @@
             </StackPanel>
           </Button>
           <TextBlock Canvas.Top="63" FontWeight="SemiBold" Text="安装位置"/>
+          <Button x:Name="Personal" Canvas.Right="97" Canvas.Top="56" AutomationProperties.Name="使用个人目录">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="M8,1 A3.5,3.5 0 1 1 7.99,1 M1,16 C1,9 15,9 15,16"/>
+              <TextBlock Margin="8,0,0,0" FontSize="14" Text="个人目录"/>
+            </StackPanel>
+          </Button>
           <Button x:Name="Reset" Canvas.Right="-9" Canvas.Top="56">
             <StackPanel Orientation="Horizontal">
               <Path Data="M1,2 V7 H6 M1,7 A7,7 0 1 1 3,14"/>

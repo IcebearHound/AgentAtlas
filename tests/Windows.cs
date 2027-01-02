@@ -19,7 +19,11 @@ internal static class WindowsChecks {
     static object Create(Assembly assembly, string name, params object[] args) {
         return Activator.CreateInstance(assembly.GetType("Atlas."+name,true),All,null,args,null);
     }
-    static object Model(Assembly assembly) { return Create(assembly,"Installation",key,desk,menu,root); }
+    static object Model(Assembly assembly) { return Create(assembly,"Installation",key,desk,menu,root,root); }
+    static void PrivateTray(Assembly assembly) {
+        var field=assembly.GetType("Atlas.Program").GetField("Tray",BindingFlags.NonPublic|BindingFlags.Static);
+        field.SetValue(null,@"Local\"+Path.GetFileName(key));
+    }
     static object Call(object item,string method,params object[] args) {
         return item.GetType().GetMethod(method,All).Invoke(item,args);
     }
@@ -80,19 +84,41 @@ internal static class WindowsChecks {
         Directory.CreateDirectory(menu);
         Directory.CreateDirectory(desk);
         Directory.CreateDirectory(home);
+        PrivateTray(setup);
+        var type=setup.GetType("Atlas.Installation");
+        var detected=(string)type.GetMethod("PreferredDrive",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,null);
+        var d=new DriveInfo(@"D:\");
+        Check(detected==(d.DriveType==DriveType.Fixed && d.IsReady ? @"D:\" : null),"D: availability");
+        var withD=(Window)Create(setup,"SetupWindow",Create(setup,"Installation",key,desk,menu,root,@"D:\"),false);
+        Check(Get<TextBox>(withD,"Location").Text==@"D:\Program Files\AgentAtlas","Wrong D: location");
+        var personal=Path.Combine(root,"AgentAtlas");
+        var fallback=(Window)Create(setup,"SetupWindow",Create(setup,"Installation",key,desk,menu,root,null),false);
+        Check(Get<TextBox>(fallback,"Location").Text==personal && Get<Button>(fallback,"Personal").Visibility==Visibility.Collapsed,
+            "Unavailable D: must use the personal folder");
+        Get<TextBox>(fallback,"Location").Text=@"C:\";
+        Click(fallback,"Reset");
+        Check(Get<TextBox>(fallback,"Location").Text==personal,"Missing D: reset");
+        // Read-only preview: an occupied default must stay blocked in the isolated profile.
+        Render(detected==null ? fallback : withD,"install");
+        // The temporary directory acts as the fixed drive for all file transactions.
+        var preferred=Path.Combine(root,"Program Files","AgentAtlas");
         var candidate=Model(setup);
         string opened=null;
         var w=(Window)Create(setup,"SetupWindow",candidate,false,new Action<string>(path=>opened=path));
         var option=Get<CheckBox>(w,"Panel");
         Check(option.IsEnabled && option.IsChecked==true,"Codex panel must default to on");
         var location=Get<TextBox>(w,"Location");
-        location.Text=@"D:\Applications\AgentAtlas";
-        Render(w,"install");
+        Check(location.Text==preferred && !Directory.Exists(Path.GetDirectoryName(preferred)),"Fresh installation default");
+        Click(w,"Personal");
+        Check(location.Text==personal && Get<Button>(w,"Go").IsEnabled,"Personal folder shortcut");
+        Click(w,"Reset");
+        Check(location.Text==preferred && option.IsChecked==true,"Reset must preserve panel selection");
         location.Text=@"C:\";
         Check(!Get<Button>(w,"Go").IsEnabled,"Accepted root");
         Render(w,"invalid");
         Click(w,"Reset");
-        Check(Get<Button>(w,"Go").IsEnabled,"Default invalid: "+Get<TextBlock>(w,"Space").Text);
+        Check(location.Text==preferred && Get<Button>(w,"Go").IsEnabled,"Default invalid: "+Get<TextBlock>(w,"Space").Text);
+        Console.WriteLine("PASS: D: default, unavailable drive fallback, personal directory and reset");
         var routes=w.GetType().GetProperty("Lights",All).GetValue(w);
         Call(routes,"Motion",true,true);
         Call(routes,"Pointer",new Point(453,103));
@@ -130,6 +156,10 @@ internal static class WindowsChecks {
         File.WriteAllText(Path.Combine(notes,"notes.json"),"{}");
         File.WriteAllText(Path.Combine(folder,"mine.txt"),"preserve");
         var current=Model(setup);
+        var repair=(Window)Create(setup,"SetupWindow",current,false);
+        Check(Get<TextBox>(repair,"Location").Text==Path.GetFullPath(folder),"Reinstall must keep the original location");
+        Click(repair,"Reset");
+        Check(Get<TextBox>(repair,"Location").Text==preferred,"Explicit migration to default");
         ExpectError(()=>Call(current,"Install",folder,false,true,
             new Action<int,string>((p,t)=> { if(p==88)throw new IOException("rollback"); })),"rollback");
         Check(File.Exists(link) && File.Exists(target),"Failed install lost shortcuts or desktop");
@@ -146,6 +176,7 @@ internal static class WindowsChecks {
         var copy=Path.Combine(second,"maintenance.exe");
         File.Copy(Path.Combine(second,"AgentAtlas.exe"),copy);
         var app=Assembly.LoadFile(copy);
+        PrivateTray(app);
         Tray(app);
         var installed=Model(app);
         var maintenance=(Window)Create(app,"SetupWindow",installed,true);
@@ -180,7 +211,8 @@ internal static class WindowsChecks {
         toggle.IsChecked=false;
         toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
         Submit(desktopOnly);
-        Check(File.Exists(opened) && !File.Exists(panel) && !File.Exists(runtime) && File.ReadAllText(config)==foreign,
+        Check(opened==Path.GetFullPath(Path.Combine(preferred,"AgentAtlas.exe")) && File.Exists(opened) &&
+            !File.Exists(panel) && !File.Exists(runtime) && File.ReadAllText(config)==foreign,
             "Opting out must install only the desktop");
         Call(Model(setup),"Remove",false,false,report);
         File.WriteAllText(panel,"independent");

@@ -11,7 +11,8 @@ namespace Atlas {
     internal static class Program {
         internal static readonly Assembly App = typeof(Program).Assembly;
         internal static Stream Resource(string name) { return App.GetManifestResourceStream(name); }
-        const string Tray = @"Local\IcebearHound.AgentAtlas.Desktop";
+        // The isolated WPF harness assigns a private event name in its own process.
+        static string Tray = @"Local\IcebearHound.AgentAtlas.Desktop";
 
         [STAThread]
         public static int Main(string[] args) {

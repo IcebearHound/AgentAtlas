@@ -109,6 +109,10 @@ namespace Atlas {
             location.TextChanged += delegate { Validate(); };
             location.IsKeyboardFocusWithinChanged += delegate { Outline(); };
             panel.Click += delegate { Validate(); };
+            ShowPart("Personal",!Installation.Same(model.Personal,model.Default));
+            Btn("Personal").ToolTip=model.Personal;
+            Btn("Personal").Click += delegate { location.Text=model.Personal; Validate(); };
+            Btn("Reset").ToolTip=model.Default;
             Btn("Reset").Click += delegate { location.Text=model.Default; Validate(); };
             Btn("Browse").Click += delegate { Browse(); };
             InstallPage();
@@ -137,11 +141,14 @@ namespace Atlas {
         void Browse() {
             using (var dialog=new Forms.FolderBrowserDialog()) {
                 dialog.Description="选择安装位置。已有文件的目录会自动添加 AgentAtlas 子目录。";
-                dialog.SelectedPath=Directory.Exists(location.Text) ? location.Text : IO.GetDirectoryName(model.Default);
+                string parent=IO.GetDirectoryName(model.Default);
+                dialog.SelectedPath=Directory.Exists(location.Text) ? location.Text :
+                    Directory.Exists(parent) ? parent : IO.GetPathRoot(parent);
                 if (dialog.ShowDialog()!=Forms.DialogResult.OK) return;
                 try {
                     string dir=dialog.SelectedPath;
-                    location.Text=!Installation.Same(dir,model.Current) && (dir.Length==3 || Directory.EnumerateFileSystemEntries(dir).Any())
+                    location.Text=!Installation.Same(dir,model.Current) && (dir.Length==3 || Installation.Same(dir,parent) ||
+                        Directory.EnumerateFileSystemEntries(dir).Any())
                         ? IO.Combine(dir,"AgentAtlas") : dir;
                     Validate();
                 } catch (Exception e) { Error(e.Message); }
