@@ -34,7 +34,7 @@ const png = await readFile('assets/icon.png')
 const ico = Buffer.from([0,0,1,0,1,0, png.readUInt32BE(16)%256,png.readUInt32BE(20)%256,0,0,1,0,32,0,0,0,0,0,22,0,0,0])
 ico.writeUInt32LE(png.length,14)
 await writeFile(stage+'/app.ico',Buffer.concat([ico,png]))
-const sources = ['Program','Install','Window','Routes'].map(f=>'installer/'+f+'.cs')
+const sources = ['Program','Install','Elevation','Window','Routes'].map(f=>'installer/'+f+'.cs')
 const options = ['/target:winexe','/win32icon:'+stage+'/app.ico','/win32manifest:installer/app.manifest',
   '/resource:installer/Window.xaml,Window.xaml','/resource:installer/art/atlas.png,atlas.png',
   '/resource:installer/art/retreat.png,retreat.png','/resource:scripts/install-codex.mjs,install-codex.mjs']

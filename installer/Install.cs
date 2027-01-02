@@ -15,7 +15,12 @@ namespace Atlas {
         readonly Stack<Action> undo = new Stack<Action>();
         readonly List<string> trash = new List<string>();
         readonly List<string> directories = new List<string>();
+        readonly List<Action> finish = new List<Action>();
         public void OnError(Action rollback) { undo.Push(rollback); }
+        public void Include(Action commit, Action rollback) {
+            finish.Add(commit);
+            OnError(rollback);
+        }
         public void Folder(string dir) {
             if (Directory.Exists(dir)) return;
             Directory.CreateDirectory(dir);
@@ -44,8 +49,13 @@ namespace Atlas {
             }
         }
         public void Commit() {
+            // Confirm the protected side before discarding any ordinary backups.
+            foreach (var complete in finish.AsEnumerable().Reverse()) complete();
             undo.Clear();
-            foreach (string bak in trash) File.Delete(bak);
+            foreach (string bak in trash) {
+                try { File.Delete(bak); }
+                catch (IOException) {} catch (UnauthorizedAccessException) {}
+            }
         }
         public void Dispose() {
             var failed = new List<Exception>();
@@ -57,7 +67,7 @@ namespace Atlas {
         }
     }
 
-    internal sealed class Installation {
+    internal sealed partial class Installation {
         const string RegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\IcebearHound.AgentAtlas";
         const string Marker = ".agentatlas-desktop";
         const string PanelFile = "agentatlas-mcp.cjs";
@@ -298,8 +308,12 @@ namespace Atlas {
             }
         }
 
-        void RemoveFiles(Changes tx) {
-            foreach (var f in Files.Concat(new[]{Marker})) tx.Retire(At(Current,f));
+        static void CheckPackage(Stream data) {
+            using (var hash = SHA256.Create()) {
+                if (BitConverter.ToString(hash.ComputeHash(data)).Replace("-","").ToLowerInvariant() != Build.Digest)
+                    throw new IOException("安装包不完整，请重新下载。");
+            }
+            data.Position = 0;
         }
 
         internal void Install(string path, bool shortcut, bool panel, Action<int,string> report) {
@@ -310,23 +324,11 @@ namespace Atlas {
             if (panel) CheckDesktopClosed();
             string id = Guid.NewGuid().ToString("N");
             report(2,"正在校验安装包");
-            using (var data = Program.Resource("payload"))
-            using (var hash = SHA256.Create()) {
-                if (BitConverter.ToString(hash.ComputeHash(data)).Replace("-","").ToLowerInvariant() != Build.Digest)
-                    throw new IOException("安装包不完整，请重新下载。");
-                data.Position = 0;
+            using (var data = Program.Resource("payload")) {
+                CheckPackage(data);
                 using (var zip = new ZipArchive(data, ZipArchiveMode.Read))
                 using (var tx = new Changes()) {
-                    tx.Folder(dir);
-                    if (Installed) RemoveFiles(tx);
-                    long copied = 0;
-                    int last = 0;
-                    foreach (string f in Files) Extract(tx,zip,f,dir,delegate(int count) {
-                        copied += count;
-                        int progress = 8 + (int)(copied * 65 / Build.Size);
-                        if (progress != last) report(last = progress, "正在安装工作台");
-                    });
-                    tx.Put(At(dir,Marker),new MemoryStream(Encoding.ASCII.GetBytes(id)),delegate {});
+                    StageDesktop(tx,dir,id,zip,report);
                     report(75,"正在验证本地服务");
                     var check = Program.Hidden(At(dir,Node),"server.cjs --port 0");
                     check.RedirectStandardOutput = true;
@@ -374,7 +376,7 @@ namespace Atlas {
                 }
                 if (preference && HasPreference) tx.Retire(Preference);
                 if (Installed) {
-                    RemoveFiles(tx);
+                    StageDesktop(tx,null,null,null,report);
                     Link(tx,startMenu,null);
                     Link(tx,desktop,null);
                     tx.OnError(delegate { Register(Current,token,Version); });

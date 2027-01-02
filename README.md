@@ -10,7 +10,9 @@
 
 ## Windows 一键安装
 
-先登录一次 Codex 桌面版，保存工作并完全退出。双击 `AgentAtlas-0.1.0-Setup-x64.exe`，选择位置，点 **安装并打开**。默认安装 **Codex 对话面板**，并为当前账号固定 **＋ → AgentAtlas**。没有 Codex 或只需要浏览器工作台时，关闭面板选项即可。已有 ZIP 版面板会保留，请从面板的偏好设置更新。安装器包含 Node.js 和离线查看器，不需要管理员权限。
+先登录一次 Codex 桌面版，保存工作并完全退出。双击 `AgentAtlas-0.1.0-Setup-x64.exe`，选择位置，点 **安装并打开**。默认安装 **Codex 对话面板**，并为当前账号固定 **＋ → AgentAtlas**。没有 Codex 或只需要浏览器工作台时，关闭面板选项即可。已有 ZIP 版面板会保留，请从面板的偏好设置更新。安装器包含 Node.js 和离线查看器。
+
+**默认目录无需管理员权限。** 如果选择 `C:\Program Files\AgentAtlas` 等受保护位置，写入程序文件被拒绝时会自动请求 Windows 授权，无需右键以管理员身份运行。可取消授权，点 **恢复默认** 后继续。第 4 版安装器未使用发布者证书签名，Windows 可能显示“未知发布者”。请核对下载来源和程序名。
 
 <img src="docs/images/windows-setup.png" width="720" alt="AgentAtlas 玻璃安装器：选择安装位置、Codex 对话面板和桌面快捷方式">
 
@@ -98,6 +100,7 @@ node scripts/test-extension.mjs release/AgentAtlas-0.1.0.vsix
 ```
 
 - Windows x64 上也可用 `npm run package:windows` 单独构建安装器。需要 .NET Framework 4.8 和系统的 curl。首次构建下载并校验官方 Node.js Windows x64 发行包，后续从 `.local/setup-cache/` 复用。运行 `npm run test:windows` 在临时目录、独立注册表项和隔离的 Codex 环境验证实际 EXE，安装与卸载预览保存在 `.local/setup-preview/`。
+- 真实 UAC 验收与日常测试分开。需要交互确认，按[受保护目录测试说明](docs/windows-installer.md#agentatlas-参考入口)运行。
 - 发布正式版时，将本次构建的 Windows 安装器、两个 ZIP、VSIX、HTML、两个版本化的 `.cjs` 和 `agentatlas-latest.json` 一起上传为同一个 `v<版本>` 的 GitHub Release，全部就绪后再设为 Latest。清单记录三个更新包的字节数和 SHA-256，勿混用不同构建。
 - `verify` 执行类型检查、核心测试、构建与 Playwright 端到端用例。Windows 优先使用已安装的 Chrome 或 Edge。没有可用浏览器时先运行 `npx playwright install chromium`，或用 `BROWSER_CHANNEL` 指定通道。
 - `test:codex` 在临时 `CODEX_HOME` 安装、更新和卸载服务，通过真实 Codex App Server 验证[对话入口](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#thread-entrypoint)、资源与工具。用浏览器沙箱模拟面板容器，验证同目录多对话选择、明确挂接的侧聊、实时追加、跨 5,000 行的方向还原与证据跳转、项目知识对照、对话树、选区草稿、复盘与导出。测试不进行推理或读取个人会话。

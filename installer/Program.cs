@@ -15,6 +15,10 @@ namespace Atlas {
 
         [STAThread]
         public static int Main(string[] args) {
+            // Same image, separate entry point. Never start the UI, Node, MCP
+            // or a shell command from the administrator file transaction.
+            if (args.Length > 0 && args[0] == "--desktop-files")
+                return args.Length == 2 ? Installation.FileWorker(args[1]) : 2;
             try {
                 bool remove = args.Length == 1 && args[0] == "--uninstall";
 #if !SETUP

@@ -4,7 +4,7 @@
 
 ![AgentAtlas 安装界面：左侧是产品的玻璃标志和流动线路，右侧是半透明表单](images/windows-setup.png)
 
-> **参考实现的边界**：AgentAtlas v0.1.0 已实现普通用户安装、动态玻璃、托盘、迁移和选择性卸载。该版本遇到受保护目录会提示换目录。下文的自动请求 UAC 是新实现的交付要求，不能用该版本的测试结果替代提权验收。
+> **参考实现的边界**：AgentAtlas v0.1.0 第 4 版 Windows 安装器支持按需请求 UAC，默认目录仍走普通用户流程。管理员子进程复用同一 EXE，核对调用进程与内嵌包完整性；此版没有 Authenticode 发布者签名，Windows 可能显示“未知发布者”。复用时应接入项目的签名流程，完整性校验不能代替发布者身份验证。
 
 ## 直接交给 Codex 的任务模板
 
@@ -116,8 +116,10 @@
 ## AgentAtlas 参考入口
 
 - [窗口与控件](../installer/Window.xaml) · [安装状态与反馈](../installer/Window.cs) · [双层玻璃、路线动画](../installer/Routes.cs) · [品牌插画说明](../installer/art/README.md)
-- [文件事务与归属](../installer/Install.cs) · [托盘与维护入口](../installer/Program.cs) · [用户权限清单](../installer/app.manifest)
-- [打包](../scripts/package-windows.mjs) · [隔离测试](../tests/Windows.cs)
+- [文件事务与归属](../installer/Install.cs) · [按需提权与回滚](../installer/Elevation.cs) · [托盘与维护入口](../installer/Program.cs) · [用户权限清单](../installer/app.manifest)
+- [打包](../scripts/package-windows.mjs) · [隔离测试](../tests/Windows.cs) · [交互式 UAC 测试](../tests/WindowsUac.cs)
+
+只有桌面程序文件操作因权限被拒绝时，才会把未完成的部分交给管理员进程。目标限于 Program Files 下的直接应用子目录，或其他合规本机应用目录下名为 `AgentAtlas` 的专用子目录。父目录须已存在，不能使用 Windows 系统目录、用户配置目录、目录联接或所有人可写的共享目录。受保护目录首次安装须为空。工作进程使用内嵌白名单，等待原进程完成本机服务检查和用户配置再提交；调用方失败或断开时回滚暂存的程序文件。
 
 在 AgentAtlas 仓库根目录执行：
 
@@ -126,4 +128,12 @@ npm run package:windows
 npm run test:windows
 ```
 
-Windows EXE 位于 `release/`；预览位于 `.local/setup-preview/`。上述测试覆盖普通用户安装链路，提权验收需另做。
+Windows EXE 位于 `release/`；预览位于 `.local/setup-preview/`。上述测试覆盖普通用户安装链路，不弹 UAC。
+
+**真实 UAC 测试单独执行**：取得测试机用户确认后，在普通权限会话中紧接上面的构建运行：
+
+```powershell
+node scripts/test-windows-uac.mjs --confirm-uac
+```
+
+[测试脚本](../scripts/test-windows-uac.mjs)使用同一套安装器源文件和构建载荷生成临时的 `AgentAtlas-UAC-Test.exe`。先模拟错误 1223，再请求一次真实系统授权，向 Program Files 下随机命名的独立测试目录写入并核对程序文件，最后故意不提交，检查回滚与目录清理。它不注册应用、不配置 Codex。跨管理员账号、真实点击取消、受保护目录完整升级与卸载仍须按相应场景单独验收。
