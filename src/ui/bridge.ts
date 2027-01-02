@@ -1,15 +1,19 @@
 import type { Catalog, Request, Response } from '../core/types.ts'
 import { decodeBase64 } from './base64.ts'
+import type { DesktopAPI, DesktopAction, DesktopRequest, DesktopStatus } from '../core/desktop.ts'
 
 import type { UpdateRequest, UpdateStatus, PagePart } from '../core/updates.ts'
 
 declare const ATLAS_PANEL: boolean
 type Extra = { method: 'updates'; input: UpdateRequest } | { method: 'save'; name: string; content: string } | { method: 'copy'; text: string } | { method: 'pick' }
+  | { method: 'desktop'; input: DesktopAction }
   | { method: 'preferences/read' } | { method: 'preferences/write'; key: string; value: string } | { method: 'preferences/clear' }
   | { method: 'topics' }
 declare function acquireVsCodeApi(): { postMessage: (message: unknown) => void }
 const api = typeof acquireVsCodeApi !== 'undefined' ? acquireVsCodeApi() : undefined
 export const extension = !!api
+declare global { interface Window { agentAtlas?: DesktopAPI } }
+export const desktop = location.protocol === 'agentatlas:' && !!window.agentAtlas
 export const panel = ATLAS_PANEL
 export const standalone = !extension && !panel && location.protocol === 'file:'
 declare global { interface Window { atlasPrefs?: Map<string, string> } }
@@ -33,7 +37,18 @@ if (api) window.addEventListener('message', ({ data: e }) => {
 else if (!window.atlasMounted) window.addEventListener('storage', ({ key }) => {
   if (key === null || key.startsWith('agentatlas:')) changed(key?.slice('agentatlas:'.length))
 })
+async function native<T>(request: DesktopRequest): Promise<T> {
+  const result = await window.agentAtlas!.request(request)
+  if (result.error) throw Error(result.error)
+  return result.data as T
+}
+export const openCodex = (id?: string) => native<void>({ method: 'codex', id })
+export async function desktopMode(input: DesktopAction): Promise<DesktopStatus> {
+  if (ATLAS_PANEL) return (await import('./panel.ts')).panelDesktop(input)
+  return host<DesktopStatus>({ method: 'desktop', input })
+}
 async function host<T>(request: Request | Extra) {
+  if (desktop && !request.method.startsWith('preferences/')) return native<T>(request as DesktopRequest)
   return new Promise<T>((resolve, reject) => {
     const id = ++seq
     pending.set(id, (data, error) => {
@@ -46,7 +61,7 @@ async function host<T>(request: Request | Extra) {
 }
 export async function request<T extends Response>(args: Request): Promise<T> {
   if (ATLAS_PANEL) return (await import('./panel.ts')).readPanel(args) as Promise<T>
-  if (api) return host<T>(args)
+  if (api || desktop) return host<T>(args)
   if (standalone) throw new Error('离线文件版请手动导入 JSONL。')
   const res = await fetch('/api', { method: 'POST', headers: { 'content-type': 'application/json', 'x-agentatlas': 'local' }, body: JSON.stringify(args) })
   const json = await res.json()
@@ -55,7 +70,7 @@ export async function request<T extends Response>(args: Request): Promise<T> {
 }
 export async function updateHost(input: UpdateRequest): Promise<UpdateStatus | PagePart> {
   if (ATLAS_PANEL) return (await import('./panel.ts')).panelUpdate(input)
-  if (api) return host<UpdateStatus>({ method: 'updates', input })
+  if (api || desktop) return host<UpdateStatus>({ method: 'updates', input })
   if (standalone) throw Error('离线版不联网检查。')
   const res = await fetch('/updates', { method: 'POST', headers: { 'content-type': 'application/json', 'x-agentatlas': 'local' },
     body: JSON.stringify(input) })
@@ -79,16 +94,17 @@ export async function topicWeights() {
     }
   }
   if (panel || standalone) return decodeBase64(document.getElementById('topics')!.textContent!)
-  if (api) return new Uint8Array(await host<ArrayBuffer>({ method: 'topics' }))
+  if (api || desktop) return new Uint8Array(await host<ArrayBuffer>({ method: 'topics' }))
   const response = await fetch('/topics.bin')
   if (!response.ok) throw new Error('无法读取主题模型')
   return new Uint8Array(await response.arrayBuffer())
 }
 export const pick = () => host<string | null>({ method: 'pick' })
-export const caption = (name: string) => api?.postMessage({ id: ++seq, request: { method: 'caption', name } })
+export const caption = (name: string) => desktop ? void native({ method: 'caption', name }) :
+  api?.postMessage({ id: ++seq, request: { method: 'caption', name } })
 export async function save(name: string, content: string) {
   if (ATLAS_PANEL) return (await import('./panel.ts')).download(name, content)
-  if (api) return host<boolean>({ method: 'save', name, content })
+  if (api || desktop) return host<boolean>({ method: 'save', name, content })
   const el = document.createElement('a')
   const url = URL.createObjectURL(new Blob([content], { type: name.endsWith('json') ? 'application/json' : 'text/markdown;charset=utf-8' }))
   el.href = url
@@ -98,7 +114,7 @@ export async function save(name: string, content: string) {
   return true
 }
 export async function copy(text: string) {
-  if (api) return host<void>({ method: 'copy', text })
+  if (api || desktop) return host<void>({ method: 'copy', text })
   // An opaque frame can support a copy gesture but deny Clipboard API.
   if (navigator.clipboard?.writeText) {
     try { await navigator.clipboard.writeText(text); return } catch { /* try the active copy gesture */ }

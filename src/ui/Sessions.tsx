@@ -8,12 +8,14 @@ import { indexDirections } from '../core/directionFacts.ts'
 import { buildDirections } from '../core/directions.ts'
 import { threadFamilies, lineageLabel } from '../core/families.ts'
 import { Blank, Dialog, shortDate, size, STATUS } from './shared.tsx'
-import { panel, request, standalone } from './bridge.ts'
+import { desktop, panel, request, standalone } from './bridge.ts'
+import { canJump, CodexButton } from './Desktop.tsx'
 import type { Source } from './useSource.ts'
 import { ProjectMatrix } from './ProjectMatrix.tsx'
 import type { ProjectTerm } from '../core/terms.ts'
 
-export function SessionPicker({ source, close, open, upload, project }: {
+export function SessionPicker({ source, close, open, upload, project, error }: {
+  error: (message: string) => void
   source: Source; close: () => void; open: (s: Session) => void; upload: () => void; project: (key: string) => void
 }) {
   const { segment, catalog, archives, scanning, refresh, imports } = source
@@ -38,6 +40,7 @@ export function SessionPicker({ source, close, open, upload, project }: {
   return <Dialog title="切换项目与会话" icon={Folders} className="switch-dialog" close={close}
     footer={<>
       <button className="text-button" onClick={() => open(demo.session)}><BookOpen size={15} />打开示例会话</button>
+      {desktop && <CodexButton error={error}/>}
       <span className="grow" />
       {!standalone && catalog.sessions[0]?.source !== 'trace' && <label className="checkbox"><input type="checkbox" checked={archives} onChange={e => refresh(e.target.checked)} />包含归档</label>}
       <button className="btn primary" onClick={upload}><Upload />导入记录</button>
@@ -62,13 +65,16 @@ export function SessionPicker({ source, close, open, upload, project }: {
             <Network /><span><strong>查看项目总览</strong><small>{list[0].cwd || '未指定项目路径'}</small></span><ArrowRight /></button>}
         {!standalone && !catalog.connected && !scanning && <p className="notice"><HardDrive />未找到本机 Codex 会话。可以导入记录，或在启动前设置 CODEX_HOME。</p>}
         {catalog.unavailable > 0 && <p className="notice"><CircleAlert />有 {catalog.unavailable} 份记录暂时无法读取。</p>}
-        <SessionRows list={list}>{s => <button key={s.id} className={`session-row ${s.id === segment.session.id ? 'current' : ''}`}
+        <SessionRows list={list}>{s => <div key={s.id} className="session-item">
+          <button className={`session-row ${s.id === segment.session.id ? 'current' : ''}`}
           title={`${s.title}\n${s.cwd}\n${s.thread || ''}`} onClick={() => open(s)}>
           <span className="file-icon">{s.archived ? <Archive /> : s.parentThread ? <GitFork /> : <MessageSquare />}</span>
           <span className="grow"><strong>{s.title}</strong><small>{panel && catalog.preferred === s.id && '本对话 · '}{s.project} · {size(s.size)} {s.archived ? '· 已归档' : ''} {s.parentThread ? '· ' + lineageLabel(s) : ''}</small></span>
           {s.id === segment.session.id ? <Check className="check" size={16} /> : null}
           <time>{shortDate(s.updated)}</time>
-        </button>}</SessionRows>
+          </button>
+          {canJump(s) && <CodexButton session={s} error={error}/>}
+        </div>}</SessionRows>
         {!list.length && !scanning && <Blank icon={standalone ? FileJson : Search} title={term ? '没有匹配的会话' : '还没有可用会话'}
           hint={standalone ? '离线版可以手动导入 JSONL 或 JSON 快照。要自动识别项目，请使用本地启动器或 VS Code 扩展。' : '可以切换归档范围、导入文件，或先查看示例。'} />}
         {scanning && !list.length && <Blank icon={LoaderCircle} title="正在读取本机索引…" />}

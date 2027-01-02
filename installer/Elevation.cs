@@ -17,11 +17,20 @@ namespace Atlas {
     internal sealed partial class Installation {
         internal Func<ProcessStartInfo,Process> RequestConsent = Process.Start;
 
-        static void DesktopFiles(Changes tx,string old,string dest,string id,ZipArchive zip,Action<int> count) {
+        static void CleanDesktop(string dir,string version) {
+            if (!BrowserHost(version)) foreach (var sub in Subdirs) TryEmpty(At(dir,sub));
+            TryEmpty(dir);
+        }
+        static void DesktopFiles(Changes tx,string old,string version,string dest,string id,ZipArchive zip,Action<int> count) {
             if (old!=null)
-                foreach (string name in Files.Concat(new[]{Marker})) tx.Retire(At(old,name));
+                foreach (string name in Owned(version).Concat(new[]{Marker})) tx.Retire(At(old,name));
             if (dest==null) return;
             tx.Folder(dest);
+            foreach (var sub in Subdirs) {
+                string path=At(dest,sub);
+                Plain(path);
+                tx.Folder(path);
+            }
             foreach (string name in Files) Extract(tx,zip,name,dest,count);
             tx.Put(At(dest,Marker),new MemoryStream(Encoding.ASCII.GetBytes(id)),delegate {});
         }
@@ -29,11 +38,11 @@ namespace Atlas {
         // Attempt only product files as the caller. A failed attempt must roll
         // back completely before crossing the privilege boundary. On a move,
         // do not unnecessarily elevate the writable half of the operation.
-        static bool LocalFiles(Changes tx,string old,string dest,string id,ZipArchive zip,Action<int> count) {
+        bool LocalFiles(Changes tx,string old,string dest,string id,ZipArchive zip,Action<int> count) {
             var part = new Changes();
             bool accepted = false;
             try {
-                DesktopFiles(part,old,dest,id,zip,count);
+                DesktopFiles(part,old,Version,dest,id,zip,count);
                 tx.Include(part.Commit,part.Dispose);
                 accepted = true;
                 return true;
@@ -48,13 +57,19 @@ namespace Atlas {
         void StageDesktop(Changes tx,string dest,string id,ZipArchive zip,Action<int,string> report) {
             string old = Current;
             if (old!=null) {
-                foreach (string name in Files.Concat(new[]{Marker})) {
+                foreach (string name in Owned(Version).Concat(new[]{Marker})) {
                     var file = At(old,name);
                     Plain(file);
                     if (!File.Exists(file)) continue;
                     if ((File.GetAttributes(file) & FileAttributes.ReadOnly)!=0)
                         throw new IOException("请先取消文件的只读属性：" + file);
-                    using (File.Open(file,FileMode.Open,FileAccess.Read,FileShare.None)) {}
+                    try {
+                        Changes.AfterUnlock(file, path => { using (File.Open(path,FileMode.Open,FileAccess.Read,FileShare.None)) {} });
+                    } catch (IOException ex) {
+                        int code = ex.HResult & 65535;
+                        if (code!=32 && code!=33) throw;
+                        throw new IOException("文件正在使用，请退出 AgentAtlas 后重试：" + name,ex);
+                    }
                 }
             }
             long copied = 0;
@@ -122,16 +137,25 @@ namespace Atlas {
         sealed class Folders : IDisposable {
             readonly List<SafeFileHandle> locks = new List<SafeFileHandle>();
             readonly HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            internal string Created;
+            internal readonly List<string> Created = new List<string>();
             internal void Lock(string path,bool create) {
                 ProtectedPath(path);
+                Pin(path,create);
+            }
+            internal void LockRuntime(string dir,bool create) {
+                foreach (var sub in Subdirs) {
+                    string path=At(dir,sub);
+                    if (create || Directory.Exists(path)) Pin(path,create);
+                }
+            }
+            void Pin(string path,bool create) {
                 string part = Path.GetPathRoot(path);
                 foreach (string leaf in path.Substring(part.Length).Split('\\')) {
                     part = At(part,leaf);
                     if (!seen.Add(part)) continue;
                     if (create && Same(part,path) && !Directory.Exists(part)) {
                         Directory.CreateDirectory(part);
-                        Created = part;
+                        Created.Add(part);
                     }
                     // FILE_READ_ATTRIBUTES, BACKUP_SEMANTICS | OPEN_REPARSE_POINT
                     var handle = CreateFile(part,0x80,FileShare.Read,IntPtr.Zero,FileMode.Open,0x02200000,IntPtr.Zero);
@@ -252,20 +276,27 @@ namespace Atlas {
             }
         }
 
-        static void VerifyOwner(string sid,string old,string token) {
+        static string VerifyOwner(string sid,string old,string token) {
+            string version;
             using (var key = Registry.Users.OpenSubKey(sid+"\\"+RegistryPath)) {
                 if (key==null || !Same(key.GetValue("InstallLocation") as string,old) ||
                     key.GetValue("AtlasId") as string!=token)
                     throw new IOException("无法确认原用户的安装记录。");
+                version = key.GetValue("DisplayVersion") as string;
+                if (new System.Version(version)>new System.Version(Build.Version)) throw new IOException("已安装更高版本。");
             }
-            foreach (var name in Files.Concat(new[]{Marker})) Plain(At(old,name));
+            foreach (var name in Owned(version).Concat(new[]{Marker})) Plain(At(old,name));
             var marker = At(old,Marker);
             var host = At(old,Exe);
             if (new FileInfo(marker).Length!=32 || File.ReadAllText(marker)!=token ||
                 FileVersionInfo.GetVersionInfo(host).ProductName!="AgentAtlas")
                 throw new IOException("目录与 AgentAtlas 安装记录不匹配。");
-            if (!File.Exists(At(old,"server.cjs"))) throw new IOException("原安装目录不完整。");
-            NotNewer(At(old,"server.cjs"),"// AgentAtlas Portable v");
+            if (BrowserHost(version)) {
+                if (!File.Exists(At(old,"server.cjs"))) throw new IOException("原安装目录不完整。");
+                NotNewer(At(old,"server.cjs"),"// AgentAtlas Portable v");
+            } else if (FileVersionInfo.GetVersionInfo(At(old,Maintenance)).ProductName!="AgentAtlas")
+                throw new IOException("原安装目录不完整。");
+            return version;
         }
 
         static string Field(BinaryReader input) {
@@ -284,13 +315,15 @@ namespace Atlas {
             VerifyPair(dest,id);
             if (old==null && dest==null) throw new IOException("缺少目标目录。");
             bool committed = false;
+            string version = null;
             var folders = new Folders();
             try {
                 using (folders)
                 using (var tx = new Changes()) {
                     if (old!=null) {
                         folders.Lock(old,false);
-                        VerifyOwner(sid,old,token);
+                        version=VerifyOwner(sid,old,token);
+                        if (!BrowserHost(version)) folders.LockRuntime(old,false);
                     }
                     if (dest!=null) {
                         using (var data = Program.Resource("payload")) {
@@ -299,18 +332,19 @@ namespace Atlas {
                             folders.Lock(dest,true);
                             if (!Same(old,dest) && Directory.EnumerateFileSystemEntries(dest).Any())
                                 throw new IOException("目标目录不为空，未覆盖文件。");
+                            folders.LockRuntime(dest,true);
                             using (var zip = new ZipArchive(data,ZipArchiveMode.Read))
-                                DesktopFiles(tx,old,dest,id,zip,delegate {});
+                                DesktopFiles(tx,old,version,dest,id,zip,delegate {});
                         }
-                    } else DesktopFiles(tx,old,null,null,null,delegate {});
+                    } else DesktopFiles(tx,old,version,null,null,null,delegate {});
                     output.Write("OK");
                     output.Flush();
                     // Pipe closure (including a crashed caller) unwinds Changes.
                     if (input.ReadBoolean()) { tx.Commit(); committed=true; }
                 }
             } finally {
-                if (!committed && folders.Created!=null) TryEmpty(folders.Created);
-                if (committed && old!=null && !Same(dest,old)) TryEmpty(old);
+                if (!committed) foreach (var dir in folders.Created.AsEnumerable().Reverse()) TryEmpty(dir);
+                if (committed && old!=null && !Same(dest,old)) CleanDesktop(old,version);
             }
             output.Write("OK");
             output.Flush();

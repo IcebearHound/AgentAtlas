@@ -5,7 +5,7 @@ import { duration, brief, type Atlas, type Branch, type Entry, type LinkEdit, ty
 import { facts } from '../core/tree.ts'
 import { promptFor, report } from '../core/report.ts'
 import { compareMetrics, failureExcerpt, numberLabel } from '../core/insights.ts'
-import { copy, save, extension, panel } from './bridge.ts'
+import { copy, save, desktop, extension, panel } from './bridge.ts'
 import { ACTIONS, Badge, Blank, Dialog, elapsed, formatTime, RELATIONS, SOURCES, STATUS, statusKeys, TextSelect } from './shared.tsx'
 import { Diff } from './Evidence.tsx'
 import { searchEntries } from './Journal.tsx'
@@ -186,7 +186,7 @@ export function Export({ segment, atlas, marks, cursor, close, toast }: Close & 
     try {
       content = report(segment, atlas, marks, full, cursor)
       const done = await save('AgentAtlas-' + new Date().toISOString().slice(0,10) + (full ? '.json' : '.md'), content)
-      if (done) { close(); toast(extension ? '报告已保存' : '已生成导出文件') }
+      if (done) { close(); toast(extension || desktop ? '报告已保存' : '已生成导出文件') }
       else if (panel) show(content)
     } catch { if (panel && content) show(content); else fail('保存失败，请检查目标目录或下载权限。') }
     finally { saving(false) }

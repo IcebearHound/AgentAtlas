@@ -6,7 +6,7 @@ import { clean } from '../core/sanitize.ts'
 import { WindowReader, type Position } from '../core/segments.ts'
 import { readDirectionPage, type DirectionPage, type Statement } from '../core/directionFacts.ts'
 import { EMPTY_CATALOG, brief, projectHandle, versionOf, type Catalog, type Segment, type Session } from '../core/types.ts'
-import { currentThread, extension, panel, pick, recall, remember, request, standalone, topicWeights } from './bridge.ts'
+import { currentThread, desktop, extension, panel, pick, recall, remember, request, standalone, topicWeights } from './bridge.ts'
 
 // Share only the local weights. A failed read can be retried on the next open.
 type Model = TopicEncoder | PanelTopics
@@ -124,14 +124,14 @@ export function useSource(recover: boolean) {
     }
     if (panel) { void matchThread('boot'); return }
     const initial = generation.current
-    refresh(false).then(cat => {
+    const query = new URLSearchParams(location.search)
+    refresh(desktop && query.has('archives')).then(cat => {
       if (initial !== generation.current) return
       const last = recall<string>('last', '')
-      const query = new URLSearchParams(location.search)
       const desired = query.get('session')
       const preferred = cat.sessions.find(s => s.id === cat.preferred)
       const saved = cat.sessions.find(s => s.id === last)
-      const target = desired ? cat.sessions.find(s => s.thread === desired || s.id === desired) :
+      const target = desired ? cat.sessions.find(s => s.id === desired || (!desktop && s.thread === desired)) :
         preferred?.source === 'trace' || query.has('preferred') || (extension && (!saved || !preferred || projectHandle(saved) !== projectHandle(preferred))) ? preferred :
           saved || (last === 'demo' ? undefined : preferred)
       if (target && !query.has('demo')) void open(target)

@@ -1,12 +1,15 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { createPackage } from '@electron/asar'
+import { Data, Resource, NtExecutable, NtExecutableResource } from 'resedit'
+import electron from 'electron'
 import { unzipSync, zipSync } from 'fflate'
 import { compile } from './windows-compiler.mjs'
 
-if (process.platform !== 'win32') throw Error('请在 Windows x64 上构建安装包。')
+if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('请在 Windows x64 上构建安装包。')
 const { version } = JSON.parse(await readFile('package.json','utf8'))
 const stage = 'dist/windows'
 const cache = '.local/setup-cache'
@@ -39,28 +42,65 @@ const options = ['/target:winexe','/win32icon:'+stage+'/app.ico','/win32manifest
   '/resource:installer/Window.xaml,Window.xaml','/resource:installer/art/atlas.png,atlas.png',
   '/resource:installer/art/retreat.png,retreat.png','/resource:scripts/install-codex.mjs,install-codex.mjs']
 const info = stage+'/Build.cs'
+const maintenance = 'AgentAtlas-Maintenance.exe'
+const binaries = ['chrome_100_percent.pak','chrome_200_percent.pak','d3dcompiler_47.dll','dxcompiler.dll',
+  'electron_wer.dll','ffmpeg.dll','icudtl.dat','LICENSES.chromium.html','resources.pak','snapshot_blob.bin',
+  'v8_context_snapshot.bin','vk_swiftshader_icd.json','vk_swiftshader.dll','vulkan-1.dll',
+  'locales/en-US.pak','locales/zh-CN.pak','locales/zh-TW.pak']
+const desktop = ['AgentAtlas.exe',maintenance,'resources/app.asar','resources/worker.cjs',
+  'ELECTRON-LICENSE.txt','THIRD_PARTY_NOTICES.txt','LICENSE.txt',...binaries]
 const build = async (size, digest) => writeFile(info, [
   '[assembly:System.Reflection.AssemblyVersion("'+version+'.0")]',
   '[assembly:System.Reflection.AssemblyInformationalVersion("'+version+'")]',
   '[assembly:System.Reflection.AssemblyProduct("AgentAtlas")]',
   '[assembly:System.Reflection.AssemblyCompany("IcebearHound")]',
-  'internal static class Build { public const string Version="'+version+'", NodeVersion="'+release.slice(1)+'", Digest="'+digest+'"; public static readonly long Size='+size+'; }',
+  'internal static class Build { public const string Version="'+version+'", NodeVersion="'+release.slice(1)+'", Digest="'+digest+'"; public static readonly long Size='+size+';',
+  'public static readonly string[] Desktop = { '+desktop.map(x=>JSON.stringify(x)).join(', ')+' }; }',
 ].join('\n'))
 
-// The installed executable only needs the tray host and removal UI, not another copy of the payload.
+// The native installer remains the maintenance entry. Shortcuts target Electron itself.
 await build(0,'')
-compile(stage+'/AgentAtlas.exe',[...sources,info],options)
+compile(stage+'/'+maintenance,[...sources,info],options)
+const app = await mkdtemp(stage+'/app-')
+try {
+  await mkdir(join(app,'web'))
+  await writeFile(join(app,'package.json'),JSON.stringify({ name:'agentatlas', productName:'AgentAtlas', version, main:'desktop.cjs' }))
+  for (const f of ['desktop.cjs','preload.cjs','icon.png','web/index.html','web/app.js','web/app.css','web/icon.svg','web/topics.bin'])
+    await copyFile(join('dist',f),join(app,f))
+  await createPackage(app,stage+'/app.asar')
+} finally { await rm(app,{recursive:true,force:true}) }
+
+async function brandedApp() {
+  const exe = NtExecutable.from(await readFile(electron), { ignoreCert:true })
+  const res = NtExecutableResource.from(exe)
+  const group = Resource.IconGroupEntry.fromEntries(res.entries)[0]
+  const icons = Data.IconFile.from(await readFile(stage+'/app.ico')).icons
+  Resource.IconGroupEntry.replaceIconsForResource(res.entries,group.id,group.lang,icons.map(i=>i.data))
+  const vi = Resource.VersionInfo.fromEntries(res.entries)[0]
+  vi.setFileVersion(version)
+  vi.setProductVersion(version)
+  vi.setStringValues({ lang:1033, codepage:1200 },{ FileDescription:'AgentAtlas',ProductName:'AgentAtlas',
+    CompanyName:'IcebearHound',OriginalFilename:'AgentAtlas.exe',InternalName:'AgentAtlas' })
+  vi.outputToResourceEntries(res.entries)
+  res.outputResource(exe)
+  return new Uint8Array(exe.generate())
+}
 const files = {
-  'AgentAtlas.exe':await readFile(stage+'/AgentAtlas.exe'),
+  'AgentAtlas.exe':await brandedApp(),
+  [maintenance]:await readFile(stage+'/'+maintenance),
+  'resources/app.asar':await readFile(stage+'/app.asar'),
+  'resources/worker.cjs':await readFile('dist/worker.cjs'),
+  'ELECTRON-LICENSE.txt':await readFile(join(dirname(electron),'LICENSE')),
+  'THIRD_PARTY_NOTICES.txt':await readFile('dist/THIRD_PARTY_NOTICES.txt'),
+  'LICENSE.txt':await readFile('LICENSE.txt'),
   'node.exe':node[runtime+'/node.exe'],
   'NODE-LICENSE.txt':node[runtime+'/LICENSE'],
   'agentatlas-mcp.cjs':await readFile('dist/agentatlas-mcp.cjs'),
 }
-for (const f of ['server.cjs','AgentAtlas.html','THIRD_PARTY_NOTICES.txt','LICENSE.txt'])
-  files[f] = await readFile(f === 'LICENSE.txt' ? f : 'dist/'+f)
+for (const f of binaries) files[f] = await readFile(join(dirname(electron),f))
 const payload = zipSync(files,{level:6})
 await writeFile(stage+'/payload.zip',payload)
-await build(Object.entries(files).reduce((n,[f,data])=>n+(f==='agentatlas-mcp.cjs'?0:data.length),0),sha(payload))
+await build(desktop.reduce((n,f)=>n+files[f].length,0),sha(payload))
 const exe = 'release/AgentAtlas-'+version+'-Setup-x64.exe'
 compile(exe,[...sources,info],[...options,'/define:SETUP','/resource:'+stage+'/payload.zip,payload'])
 console.log('Windows x64: '+exe)

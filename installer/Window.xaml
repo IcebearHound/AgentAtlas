@@ -136,20 +136,21 @@
               <TextBlock Margin="8,0,0,0" FontSize="14" x:Name="RemoveLabel"/>
             </StackPanel>
           </Button>
-          <TextBlock Canvas.Top="63" FontWeight="SemiBold" Text="安装位置"/>
-          <Button x:Name="Personal" Canvas.Right="97" Canvas.Top="56" AutomationProperties.Name="使用个人目录">
+          <Canvas x:Name="AppLocation" Width="450" Height="150">
+          <TextBlock Canvas.Top="53" FontWeight="SemiBold" Text="桌面应用位置"/>
+          <Button x:Name="Personal" Canvas.Right="97" Canvas.Top="46" AutomationProperties.Name="使用个人目录">
             <StackPanel Orientation="Horizontal">
               <Path Data="M8,1 A3.5,3.5 0 1 1 7.99,1 M1,16 C1,9 15,9 15,16"/>
               <TextBlock Margin="8,0,0,0" FontSize="14" Text="个人目录"/>
             </StackPanel>
           </Button>
-          <Button x:Name="Reset" Canvas.Right="-9" Canvas.Top="56">
+          <Button x:Name="Reset" Canvas.Right="-9" Canvas.Top="46">
             <StackPanel Orientation="Horizontal">
               <Path Data="M1,2 V7 H6 M1,7 A7,7 0 1 1 3,14"/>
               <TextBlock Margin="8,0,0,0" FontSize="14" Text="恢复默认"/>
             </StackPanel>
           </Button>
-          <Border x:Name="Outline" Canvas.Top="99" Width="450" Height="54" Background="#7910052E" CornerRadius="11" BorderThickness="1">
+          <Border x:Name="Outline" Canvas.Top="86" Width="450" Height="54" Background="#7910052E" CornerRadius="11" BorderThickness="1">
             <DockPanel>
               <Path Stroke="{StaticResource Ice}" Margin="16,0,14,0" Data="M1,17 V3 Q1,1 3,1 H8 L11,4 H19 Q21,4 21,6 V16 Q21,18 19,18 H3 Q1,18 1,17Z M2,8 H21"/>
               <Button DockPanel.Dock="Right" Width="67" x:Name="Browse" Margin="4,0,4,0" Content="浏览"/>
@@ -157,9 +158,22 @@
               <TextBox x:Name="Location" AutomationProperties.Name="安装位置" BorderThickness="0" Background="Transparent" FontSize="15" Foreground="White" CaretBrush="White" SelectionBrush="#499FE8" VerticalContentAlignment="Center"/>
             </DockPanel>
           </Border>
-          <TextBlock x:Name="Space" Canvas.Top="164" Width="450" Style="{StaticResource Note}"/>
-          <Rectangle Width="450" Height="1" Canvas.Top="210" Fill="#54CCE7FF"/>
-          <CheckBox x:Name="Panel" Canvas.Left="-6" Canvas.Top="224" Width="462" Height="72" AutomationProperties.Name="安装 Codex 对话面板">
+          </Canvas>
+          <StackPanel x:Name="PluginLocation" Canvas.Top="51" Width="450" Visibility="Collapsed">
+            <TextBlock Text="Codex 插件位置" FontWeight="SemiBold"/>
+            <TextBlock x:Name="PluginPath" Margin="0,10,0,7" Foreground="{StaticResource Ice}"/>
+            <TextBlock x:Name="PluginNote" Style="{StaticResource Note}"/>
+          </StackPanel>
+          <TextBlock x:Name="Space" Canvas.Top="149" Width="450" Style="{StaticResource Note}"/>
+          <Rectangle Width="450" Height="1" Canvas.Top="184" Fill="#54CCE7FF"/>
+          <CheckBox x:Name="PluginOnly" Canvas.Left="-6" Canvas.Top="193" Width="462" Height="46" AutomationProperties.Name="仅插件模式">
+            <StackPanel Orientation="Horizontal">
+              <Path Stroke="#E8E1FF" Margin="0,0,14,0" Data="M7,1 V7 M15,1 V7 M3,7 H19 V10 A8,8 0 0 1 3,10 Z M11,18 V22"/>
+              <TextBlock Text="仅插件模式" FontWeight="SemiBold"/>
+              <TextBlock Text="不安装桌面应用" Margin="12,0,0,0" Style="{StaticResource Note}"/>
+            </StackPanel>
+          </CheckBox>
+          <CheckBox x:Name="Panel" Canvas.Left="-6" Canvas.Top="239" Width="462" Height="66" AutomationProperties.Name="安装 Codex 对话面板">
             <StackPanel Orientation="Horizontal">
               <Path Stroke="#E8E1FF" Margin="0,0,14,20" Data="M9,5 L4,10 L9,15 M14,5 L19,10 L14,15 M3,1 H20 Q22,1 22,4 V16 Q22,19 19,19 H12 L6,23 V19 H3 Q1,19 1,16 V4 Q1,1 3,1Z"/>
               <StackPanel>
@@ -168,7 +182,7 @@
               </StackPanel>
             </StackPanel>
           </CheckBox>
-          <CheckBox x:Name="Desktop" Canvas.Left="-6" Canvas.Top="299" Width="462" Height="52" AutomationProperties.Name="创建桌面快捷方式">
+          <CheckBox x:Name="Desktop" Canvas.Left="-6" Canvas.Top="305" Width="462" Height="46" AutomationProperties.Name="创建桌面快捷方式">
             <StackPanel Orientation="Horizontal">
               <Path Stroke="#E8E1FF" Margin="0,0,14,0" Data="M3,1 H20 Q22,1 22,3 V13 Q22,15 20,15 H3 Q1,15 1,13 V3 Q1,1 3,1Z M11.5,16 V20 M6,20 H17"/>
               <TextBlock Text="创建桌面快捷方式" FontWeight="SemiBold"/>

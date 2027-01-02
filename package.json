@@ -1,7 +1,7 @@
 {
   "name": "agentatlas",
   "displayName": "AgentAtlas",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "repository": { "type": "git", "url": "https://github.com/IcebearHound/AgentAtlas.git" },
   "description": "在本机归并 Codex 主对话与侧聊的技术路线，沿最新分支查看方案、成效、取舍和原始证据。",
@@ -30,6 +30,7 @@
     "build": "node scripts/build.mjs",
     "start": "node dist/server.cjs",
     "dev": "node scripts/build.mjs && node dist/server.cjs --open",
+    "dev:desktop": "node scripts/build.mjs && electron dist/desktop.cjs",
     "check": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "test:e2e": "playwright test",
@@ -56,6 +57,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electron/asar": "4.3.4",
     "@playwright/test": "^1.66.1",
     "@types/d3-hierarchy": "^3.1.7",
     "@types/node": "^24.0.0",
@@ -63,8 +65,10 @@
     "@types/react-dom": "^19.2.0",
     "@types/vscode": "^1.110.0",
     "@vscode/vsce": "^4.1.1",
+    "electron": "45.8.3",
     "esbuild": "^0.27.3",
     "fflate": "^0.8.2",
+    "resedit": "3.1.1",
     "tsx": "^4.21.0",
     "typescript": "~5.9.3"
   }

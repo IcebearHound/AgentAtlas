@@ -12,6 +12,8 @@ import { ROW_BYTES } from '../core/topicEncoder.ts'
 import { PROJECT_LIMIT } from '../core/types.ts'
 import { PanelReader } from './panel.ts'
 import { readingRequest, RouteReadStore } from './routeReads.ts'
+import { DESKTOP_KEY, DESKTOP_TOOL, handle } from '../core/desktop.ts'
+import { desktopAction } from './desktopMode.ts'
 
 declare const ATLAS_VERSION: string
 declare const PANEL_HTML: string
@@ -81,6 +83,16 @@ if (require.main === module) serveStdio(() => {
       if (!next.html.includes('<title>AgentAtlas</title>') || !next.page(0).chunk) throw Error('新版面板资源不完整。')
       return next
     }, next => { active = next; installed = next.version }), join(dirname(__filename), '.updates-disabled'))
+  server.registerTool(DESKTOP_TOOL, {
+    title: 'AgentAtlas 桌面应用', description: '仅供面板打开 Windows 工作台或切换仅插件模式。',
+    annotations: { readOnlyHint: false, openWorldHint: false, destructiveHint: false },
+    _meta: { ui: { visibility: ['app'] } },
+    inputSchema: z.strictObject({ request: z.discriminatedUnion('action', [
+      z.strictObject({ action: z.literal('status') }),
+      z.strictObject({ action: z.literal('configure'), enabled: z.boolean() }),
+      z.strictObject({ action: z.literal('open'), id: z.string().regex(handle).optional(), archived: z.boolean().optional() }),
+    ]) }),
+  }, async ({ request }) => ({ content: [], _meta: { [DESKTOP_KEY]: await desktopAction(request) } }))
   server.registerTool(UPDATE_TOOL, {
     title: 'AgentAtlas 版本更新', description: '仅供面板检查 GitHub 正式版、管理自动检查和应用用户确认的更新。',
     annotations: { readOnlyHint: false, openWorldHint: true, destructiveHint: false },

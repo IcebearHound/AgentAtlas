@@ -69,14 +69,15 @@ const root = await mkdtemp(join(tmpdir(),'atlas-windows-'))
 try {
   const exe = join(root,'check.exe')
   compile(exe,['tests/Windows.cs'],['/target:exe'])
-  const env = { ...process.env, CODEX_HOME:join(root,'本机 用户') }
+  const env = { ...process.env, CODEX_HOME:join(root,'本机 用户'),
+    ATLAS_TEST_NODE: process.execPath, ATLAS_TEST_SCRIPT: resolve('scripts/test-desktop.mjs') }
   for (const key in env) if (/CODEX_(THREAD|TURN)|OPENAI_API_KEY|TOKEN|AUTH/i.test(key)) delete env[key]
   const mode = process.argv[2] || 'all'
   if (mode !== 'preview') {
     await mkdir(env.CODEX_HOME)
     await shortcuts(env)
   }
-  execFileSync(exe,[setup,root,output,mode],{cwd:root,env,windowsHide:true,stdio:'inherit',timeout:180000})
+  execFileSync(exe,[setup,root,output,mode],{cwd:root,env,windowsHide:true,stdio:'inherit',timeout:360000})
   if (mode !== 'preview') settings(env.CODEX_HOME,({get}) => {
     assert.deepEqual(get(),orders)
     assert.deepEqual(get(key,sibling),orders)

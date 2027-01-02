@@ -21,6 +21,29 @@ test('only strictly newer numeric stable releases qualify', () => {
   for (const v of ['0.0.9', '0.0.8', '1.0.0-beta', '1.1', '01.2.0', '../1.0.1']) assert.ok(!newer(v, '0.0.9'))
 })
 
+test('Windows downloads only its verified setup and never hot-swaps the running app', async () => {
+  const name = 'AgentAtlas-' + version + '-Setup-x64.exe'
+  const digest = 'sha256:' + createHash('sha256').update(program).digest('hex')
+  let size = 200 * 1024 * 1024
+  let saved = false
+  const updater = new Updater('windows','0.0.9',async (v,data) => {
+    assert.equal(v,version)
+    assert.deepEqual(data,program)
+    saved = true
+  },undefined, async path => {
+    if (!path) return Buffer.from(JSON.stringify({ version, assets: [{name,size,digest}] }))
+    assert.equal(path,'v'+version+'/'+name)
+    return program
+  })
+  assert.equal((await updater.handle({action:'check'})).latest,version)
+  assert.match((await updater.handle(apply)).error!, /完整性/)
+  assert.equal(saved,false)
+  size = program.length
+  await updater.handle({action:'check'})
+  assert.equal((await updater.handle(apply)).running,'0.0.9')
+  assert.ok(saved)
+})
+
 test('automatic checks respect the shared opt-out, manual checks and cooldown; downloads require a matching confirmation', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'atlas-check-'))
   t.after(() => rm(dir, { recursive: true, force: true }))

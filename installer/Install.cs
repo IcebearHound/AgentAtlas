@@ -36,12 +36,12 @@ namespace Atlas {
             trash.Add(saved);
             OnError(delegate { File.Move(saved, path); });
         }
-        // A just-exited registration worker can leave its executable briefly
-        // locked. Finish removing the staged file before restoring its backup.
-        static void UndoPut(string path) {
+        // Electron subprocesses and the registration worker may briefly hold
+        // their image files after the main process reports that it exited.
+        internal static void AfterUnlock(string path, Action<string> action) {
             for (int delay = 40; ; delay *= 2) {
                 Installation.Plain(path);
-                try { File.Delete(path); return; }
+                try { action(path); return; }
                 catch (IOException error) {
                     int code = error.HResult & 65535;
                     if ((code != 32 && code != 33) || delay > 640) throw;
@@ -52,7 +52,7 @@ namespace Atlas {
         public void Put(string path, Stream data, Action<int> count) {
             Installation.Plain(path);
             using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
-                OnError(delegate { UndoPut(path); });
+                OnError(delegate { AfterUnlock(path,File.Delete); });
                 byte[] bytes = new byte[131072];
                 int size;
                 while ((size = data.Read(bytes,0,bytes.Length)) > 0) {
@@ -87,7 +87,14 @@ namespace Atlas {
         const string Exe = "AgentAtlas.exe";
         const string Node = "node.exe";
         const string Terms = "NODE-LICENSE.txt";
-        static readonly string[] Files = { Exe, Node, Terms, "server.cjs", "AgentAtlas.html", "LICENSE.txt", "THIRD_PARTY_NOTICES.txt" };
+        const string Maintenance = "AgentAtlas-Maintenance.exe";
+        static readonly string[] Files = Build.Desktop;
+        static readonly string[] Legacy = { Exe, Node, Terms, "server.cjs", "AgentAtlas.html", "LICENSE.txt", "THIRD_PARTY_NOTICES.txt" };
+        static readonly string[] Subdirs = { "locales", "resources" };
+        static bool BrowserHost(string version) { return new System.Version(version) < new System.Version(0,2,0); }
+        static string[] Owned(string version) { return BrowserHost(version) ? Legacy : Files; }
+        string Disabled { get { return At(Panel,".desktop-disabled"); } }
+        internal bool PluginOnly { get { return File.Exists(Disabled); } }
         readonly string key, desktop, startMenu, token;
         internal readonly string Default, Personal, Home, Panel, Runtime, Preference, Current, Version;
         internal static bool Same(string a, string b) { return string.Equals(a,b,StringComparison.OrdinalIgnoreCase); }
@@ -193,6 +200,15 @@ namespace Atlas {
                     return zip.GetEntry(PanelFile).Length + (NeedsRuntime ? zip.GetEntry(Node).Length + zip.GetEntry(Terms).Length : 0);
             }
         }
+        internal string ValidatePlugin() {
+            if (Independent) throw new IOException("已有独立安装的 Codex 面板，不会覆盖。");
+            CheckPanel();
+            NotNewer(At(Panel,PanelFile),"// AgentAtlas Codex panel v");
+            var drive = new DriveInfo(Path.GetPathRoot(Home));
+            long extra = Extra;
+            if (drive.AvailableFreeSpace < extra) throw new IOException("Codex 所在磁盘的空间不足。");
+            return "插件需要 " + Units(extra) + "     ·     " + drive.Name[0] + " 盘可用 " + Units(drive.AvailableFreeSpace);
+        }
         internal string Validate(string path, bool panel) {
             string dir = Folder(path);
             if (Same(dir,Home) || dir.StartsWith(Home+"\\",StringComparison.OrdinalIgnoreCase))
@@ -201,7 +217,7 @@ namespace Atlas {
                 throw new IOException("请选择空文件夹，避免覆盖已有文件。");
             if (Installed) {
                 if (new System.Version(Version) > new System.Version(Build.Version)) throw new IOException("已安装更高版本。");
-                NotNewer(At(Current,"server.cjs"),"// AgentAtlas Portable v");
+                if (BrowserHost(Version)) NotNewer(At(Current,"server.cjs"),"// AgentAtlas Portable v");
             }
             var drive = new DriveInfo(Path.GetPathRoot(dir));
             long free = drive.AvailableFreeSpace;
@@ -223,8 +239,9 @@ namespace Atlas {
 
         void VerifyRecord() {
             var latest = new Installation(key,Path.GetDirectoryName(desktop),Path.GetDirectoryName(startMenu),Path.GetDirectoryName(Personal));
-            if (latest.token != token || !Same(latest.Current,Current)) throw new IOException("安装记录已更改，请重新打开安装程序。");
+            if (latest.token != token || !Same(latest.Current,Current) || latest.Version != Version) throw new IOException("安装记录已更改，请重新打开安装程序。");
             if (!Installed) return;
+            if (new System.Version(Version) > new System.Version(Build.Version)) throw new IOException("已安装更高版本。");
             Folder(Current);
             string id = At(Current,Marker);
             Plain(id);
@@ -240,7 +257,7 @@ namespace Atlas {
                 record.SetValue("AtlasId",id);
                 record.SetValue("DisplayVersion",version);
                 record.SetValue("DisplayIcon",At(dir,Exe));
-                record.SetValue("UninstallString","\"" + At(dir,Exe) + "\" --uninstall");
+                record.SetValue("UninstallString","\"" + At(dir,BrowserHost(version) ? Exe : Maintenance) + "\" --uninstall");
                 record.SetValue("NoModify",1);
                 record.SetValue("NoRepair",1);
             }
@@ -337,10 +354,11 @@ namespace Atlas {
         }
 
         internal void Install(string path, bool shortcut, bool panel, Action<int,string> report) {
-            string dir = Folder(path);
+            // A null destination is the explicit panel-only action, never an invalid text box.
+            string dir = path == null && panel ? null : Folder(path);
             Program.CheckStopped();
             VerifyRecord();
-            Validate(dir,panel);
+            if (dir == null) ValidatePlugin(); else Validate(dir,panel);
             if (panel) CheckDesktopClosed();
             string id = Guid.NewGuid().ToString("N");
             report(2,"正在校验安装包");
@@ -348,19 +366,28 @@ namespace Atlas {
                 CheckPackage(data);
                 using (var zip = new ZipArchive(data, ZipArchiveMode.Read))
                 using (var tx = new Changes()) {
-                    StageDesktop(tx,dir,id,zip,report);
-                    report(75,"正在验证本地服务");
-                    var check = Program.Hidden(At(dir,Node),"server.cjs --port 0");
-                    check.RedirectStandardOutput = true;
-                    using (var server = Process.Start(check)) {
-                        try { Program.Address(server); }
-                        finally { if (!server.HasExited) { server.Kill(); server.WaitForExit(5000); } }
+                    if (dir != null || Installed) StageDesktop(tx,dir,id,zip,report);
+                    if (dir != null) {
+                        report(75,"正在验证桌面应用");
+                        Program.CheckDesktop(dir);
                     }
-                    report(82,"正在设置快捷方式");
-                    Link(tx,startMenu,dir);
-                    Link(tx,desktop,shortcut ? dir : null);
-                    tx.OnError(delegate { Register(Current,token,Version); });
-                    Register(dir,id,Build.Version);
+                    if (dir != null || Installed) {
+                        report(82,"正在设置快捷方式");
+                        Link(tx,startMenu,dir);
+                        Link(tx,desktop,shortcut ? dir : null);
+                        tx.OnError(delegate { Register(Current,token,Version); });
+                        Register(dir,id,Build.Version);
+                    }
+                    if (PluginOnly != (dir == null)) {
+                        Folder(Panel);
+                        if (dir == null) {
+                            tx.Folder(Panel);
+                            tx.Put(Disabled,new MemoryStream(),delegate {});
+                        } else {
+                            if (new FileInfo(Disabled).Length != 0) throw new IOException("桌面应用偏好文件异常。");
+                            tx.Retire(Disabled);
+                        }
+                    }
                     if (panel) {
                         report(88,"正在连接 Codex");
                         CheckPanel();
@@ -379,7 +406,7 @@ namespace Atlas {
                     tx.Commit();
                 }
             }
-            if (Installed && !Same(Current,dir)) TryEmpty(Current);
+            if (Installed && !Same(Current,dir)) CleanDesktop(Current,Version);
             report(100,"安装完成");
         }
 
@@ -392,6 +419,7 @@ namespace Atlas {
                     CheckPanel();
                     CheckDesktopClosed();
                     if (!Managed) throw new IOException("未找到由本安装包管理的面板。");
+                    if (PluginOnly && new FileInfo(Disabled).Length==0) tx.Retire(Disabled);
                     using (File.Open(At(Runtime,Node),FileMode.Open,FileAccess.ReadWrite,FileShare.None)) {}
                 }
                 if (preference && HasPreference) tx.Retire(Preference);
@@ -410,7 +438,7 @@ namespace Atlas {
                 tx.Commit();
             }
             if (panel) TryEmpty(Runtime);
-            if (Installed) TryEmpty(Current);
+            if (Installed) CleanDesktop(Current,Version);
             report(100,Installed ? "卸载完成" : "清理完成");
         }
     }

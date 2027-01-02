@@ -124,10 +124,13 @@
 ## AgentAtlas 参考入口
 
 - [窗口与控件](../installer/Window.xaml) · [安装状态与反馈](../installer/Window.cs) · [双层玻璃、路线动画](../installer/Routes.cs) · [品牌插画说明](../installer/art/README.md)
-- [文件事务与归属](../installer/Install.cs) · [按需提权与回滚](../installer/Elevation.cs) · [托盘与维护入口](../installer/Program.cs) · [用户权限清单](../installer/app.manifest)
+- [文件事务与归属](../installer/Install.cs) · [按需提权与回滚](../installer/Elevation.cs) · [桌面启动检查与维护入口](../installer/Program.cs) · [用户权限清单](../installer/app.manifest)
+- [Electron 主进程与托盘](../src/host/desktop.ts) · [插件模式与 App 启动](../src/host/desktopMode.ts) · [桌面交互测试](../scripts/test-desktop.mjs)
 - [打包](../scripts/package-windows.mjs) · [隔离测试](../tests/Windows.cs) · [交互式 UAC 测试](../tests/WindowsUac.cs)
 
-只有桌面程序文件操作因权限被拒绝时，才会把未完成的部分交给管理员进程。目标限于 Program Files 下的直接应用子目录，或其他合规本机应用目录下名为 `AgentAtlas` 的专用子目录。父目录须已存在，不能使用 Windows 系统目录、用户配置目录、目录联接或所有人可写的共享目录。受保护目录首次安装须为空。工作进程使用内嵌白名单，等待原进程完成本机服务检查和用户配置再提交；调用方失败或断开时回滚暂存的程序文件。
+快捷方式直接指向 Electron 的 `AgentAtlas.exe`，卸载命令指向 `AgentAtlas-Maintenance.exe`。安装器分别管理旧版托盘文件与 Electron 文件；只清理白名单中的文件及空目录。仅插件模式忽略桌面路径，安装 Codex 面板和独立运行时；已有桌面安装时，主按钮会提示移除桌面版。若只需临时停用 App，请使用偏好设置。
+
+只有桌面程序文件操作因权限被拒绝时，才会把未完成的部分交给管理员进程。目标限于 Program Files 下的直接应用子目录，或其他合规本机应用目录下名为 `AgentAtlas` 的专用子目录。父目录须已存在，不能使用 Windows 系统目录、用户配置目录、目录联接或所有人可写的共享目录。受保护目录首次安装须为空。工作进程使用内嵌白名单，等待原进程在临时配置中验证 Electron 渲染窗口与会话读取、完成用户配置后再提交；调用方失败或断开时回滚暂存的程序文件。
 
 在 AgentAtlas 仓库根目录执行：
 

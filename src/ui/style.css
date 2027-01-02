@@ -14,6 +14,14 @@
 @import "./selection.css";
 @import "./panel.css";
 @import "./select.css";
+.session-label{flex:none;font-size:12px;font-weight:550;color:var(--deep);background:var(--tint);padding:3px 7px;border-radius:5px}
+.session-item{display:flex;align-items:center;gap:4px}
+.session-item .session-row{min-width:0;flex:1}
+.codex-link,.open-desktop{white-space:nowrap;color:var(--deep);background:var(--tint)}
+.session-item .codex-link{font-size:12px;background:transparent;padding:8px}
+.session-item .codex-link:hover{background:var(--tint);color:var(--primary)}
+@media(max-width:900px){[data-panel] .top-actions .open-desktop span{display:none}}
+@media(max-width:380px){[data-panel] .top-actions:has(.open-desktop) .guide-action{display:none}}
 @media(max-width:1160px){
   .viewbar .view-tabs{gap:15px}
   .viewbar .view-tools .action span,.viewbar .quick-search span,.viewbar .quick-search kbd{display:none}

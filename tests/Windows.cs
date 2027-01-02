@@ -52,30 +52,18 @@ internal static class WindowsChecks {
         task.GetAwaiter().GetResult();
         Check(Get<TextBlock>(w,"Error").Text=="",Get<TextBlock>(w,"Error").Text);
     }
-    static void Tray(Assembly app) {
-        string url=null;
-        var run=app.GetType("Atlas.Program").GetMethod("RunDesktop",BindingFlags.NonPublic|BindingFlags.Static);
-        Action<string> visit=delegate(string address) {
-            if (url!=null) {
-                Check(url==address,"Opened another service");
-                System.Windows.Forms.Application.ExitThread();
-                return;
-            }
-            url=address;
-            using (var client=new System.Net.WebClient { Proxy=null }) {
-                Check(client.DownloadString(url).Contains("AgentAtlas"),"No workbench");
-                Check(client.DownloadData(url+"topics.bin").Length>1000000,"No model weights");
-            }
-            run.Invoke(null,new object[]{new Action<string>(x=>{ throw new Exception("Tray duplicate"); })});
-        };
-        run.Invoke(null,new object[]{visit});
-        Check(url!=null,"No local URL");
+    static void Mode(Window w,bool only) {
+        var toggle=Get<CheckBox>(w,"PluginOnly");
+        toggle.IsChecked=only;
+        toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+        Check(Get<CheckBox>(w,"Desktop").IsEnabled!=only,"Desktop shortcut mode");
+        Check(Get<CheckBox>(w,"Panel").IsEnabled!=only,"Panel mode");
     }
     static Action<int,string> report = (p,t)=> { if (p==100) Console.WriteLine("100%: " + t); };
     static void ExpectError(Action action,string hint) {
         try { action(); }
         catch (TargetInvocationException ex) {
-            Check(ex.GetBaseException().Message.Contains(hint),ex.GetBaseException().Message);
+            Check(ex.InnerException.Message.Contains(hint),ex.InnerException.ToString());
             return;
         }
         throw new Exception("Expected rejection: "+hint);
@@ -128,6 +116,8 @@ internal static class WindowsChecks {
         Check(location.Text==personal && Get<Button>(w,"Go").IsEnabled,"Personal folder shortcut");
         Click(w,"Reset");
         Check(location.Text==preferred && option.IsChecked==true,"Reset must preserve panel selection");
+        location.Text=@"D:\Applications\AgentAtlas";
+        Render(w,"custom");
         location.Text=@"C:\";
         Check(!Get<Button>(w,"Go").IsEnabled,"Accepted root");
         Render(w,"invalid");
@@ -145,7 +135,7 @@ internal static class WindowsChecks {
 
         var folder=Path.Combine(root,"桌面程序 A");
         var second=Path.Combine(root,"工作台 & B");
-        var target=Path.Combine(folder,"server.cjs");
+        var target=Path.Combine(folder,"resources","app.asar");
         var link=Path.Combine(desk,"AgentAtlas.lnk");
         var start=Path.Combine(menu,"AgentAtlas.lnk");
         var config=Path.Combine(home,"config.toml");
@@ -162,16 +152,33 @@ internal static class WindowsChecks {
         Check(opened==Path.GetFullPath(Path.Combine(folder,"AgentAtlas.exe")),"Wrong launch path: "+opened);
         Check(File.Exists(link) && File.Exists(start) && File.Exists(panel),"Missing shortcuts or panel");
         using (var entry=Registry.CurrentUser.OpenSubKey(key)) {
-            Check((string)entry.GetValue("UninstallString")=="\""+opened+"\" --uninstall","Wrong maintenance command");
+            Check((string)entry.GetValue("UninstallString")=="\""+Path.GetFullPath(Path.Combine(folder,"AgentAtlas-Maintenance.exe"))+"\" --uninstall","Wrong maintenance command");
         }
         Check(File.ReadAllText(config).Contains("mcp_servers.agentatlas"),"Registration");
-        Check(File.ReadLines(target).First().Contains(setup.GetName().Version.ToString(3)),"Server version");
+        Check(File.Exists(target) && !File.Exists(Path.Combine(folder,"server.cjs")) &&
+            !File.Exists(Path.Combine(folder,"node.exe")) && !File.Exists(Path.Combine(folder,"AgentAtlas.html")),"Desktop must use Electron only");
+        var product=System.Diagnostics.FileVersionInfo.GetVersionInfo(opened);
+        Check(product.ProductName=="AgentAtlas" && product.ProductVersion.StartsWith(setup.GetName().Version.ToString(3)),"Desktop version");
+        var test = new System.Diagnostics.ProcessStartInfo(Environment.GetEnvironmentVariable("ATLAS_TEST_NODE"),
+            "--experimental-strip-types \"" + Environment.GetEnvironmentVariable("ATLAS_TEST_SCRIPT") + "\" \"" + opened + "\" \"" + output + "\" " + key);
+        test.UseShellExecute=false;
+        test.CreateNoWindow=true;
+        test.RedirectStandardError=true;
+        using (var child=System.Diagnostics.Process.Start(test)) {
+            string error=child.StandardError.ReadToEnd();
+            child.WaitForExit();
+            Check(child.ExitCode==0,"Electron UI check failed: "+error);
+        }
         var marker=Path.Combine(home,"agentatlas",".updates-disabled");
         File.WriteAllText(marker,"");
         var notes=Directory.CreateDirectory(Path.Combine(home,"agentatlas","routes")).FullName;
         File.WriteAllText(Path.Combine(notes,"notes.json"),"{}");
         File.WriteAllText(Path.Combine(folder,"mine.txt"),"preserve");
         var current=Model(setup);
+        using (File.OpenRead(opened)) {
+            ExpectError(()=>Call(current,"Remove",false,false,report),"文件正在使用");
+            Check(File.Exists(target) && File.Exists(start),"Locked executable must prevent removal");
+        }
         var repair=(Window)Create(setup,"SetupWindow",current,false);
         Check(Get<TextBox>(repair,"Location").Text==Path.GetFullPath(folder),"Reinstall must keep the original location");
         Click(repair,"Reset");
@@ -179,21 +186,29 @@ internal static class WindowsChecks {
         ExpectError(()=>Call(current,"Install",folder,false,true,
             new Action<int,string>((p,t)=> { if(p==88)throw new IOException("rollback"); })),"rollback");
         Check(File.Exists(link) && File.Exists(target),"Failed install lost shortcuts or desktop");
-        File.WriteAllText(target,"// AgentAtlas Portable v99.0.0\n");
-        ExpectError(()=>Call(current,"Install",folder,false,true,report),"更高版本");
-        File.WriteAllText(target,"// AgentAtlas Portable v0.0.1\n");
+        // Legacy tray installations must retain downgrade protection and migrate without leftovers.
+        var oldServer=Path.Combine(folder,"server.cjs");
+        using (var entry=Registry.CurrentUser.OpenSubKey(key,true)) entry.SetValue("DisplayVersion","0.1.1");
+        var files=(string[])setup.GetType("Build").GetField("Desktop").GetValue(null);
+        foreach (var file in files.Except(new[]{"AgentAtlas.exe","LICENSE.txt","THIRD_PARTY_NOTICES.txt"}))
+            File.Delete(Path.Combine(folder,file));
+        File.WriteAllText(oldServer,"// AgentAtlas Portable v99.0.0\n");
+        ExpectError(()=>Call(Model(setup),"Install",folder,false,true,report),"更高版本");
+        File.WriteAllText(oldServer,"// AgentAtlas Portable v0.1.1\n");
+        File.WriteAllText(Path.Combine(folder,"AgentAtlas.html"),"legacy");
         var runtime=Path.Combine(home,"agentatlas","desktop-runtime","node.exe");
         File.Delete(runtime);
-        Call(current,"Install",folder,false,true,report);
+        Call(Model(setup),"Install",folder,false,true,report);
+        Check(File.Exists(target) && !File.Exists(oldServer) && !File.Exists(Path.Combine(folder,"AgentAtlas.html")),"Migration from tray");
         Check(File.Exists(runtime),"Panel runtime not repaired");
         Check(!File.Exists(link) && File.Exists(start),"Desktop opt out");
+        Console.WriteLine("PASS: rollback, migration from the browser launcher and Codex runtime repair");
         Call(Model(setup),"Install",second,true,false,report);
         Check(!File.Exists(target) && File.Exists(Path.Combine(folder,"mine.txt")),"Relocation");
         var copy=Path.Combine(second,"maintenance.exe");
-        File.Copy(Path.Combine(second,"AgentAtlas.exe"),copy);
+        File.Copy(Path.Combine(second,"AgentAtlas-Maintenance.exe"),copy);
         var app=Assembly.LoadFile(copy);
         PrivateTray(app);
-        Tray(app);
         var installed=Model(app);
         var maintenance=(Window)Create(app,"SetupWindow",installed,true);
         Render(maintenance,"remove");
@@ -231,13 +246,36 @@ internal static class WindowsChecks {
             !File.Exists(panel) && !File.Exists(runtime) && File.ReadAllText(config)==foreign,
             "Opting out must install only the desktop");
         Call(Model(setup),"Remove",false,false,report);
+        Console.WriteLine("PASS: relocation, selective cleanup and desktop-only installation");
+        File.WriteAllText(config,"project_root_markers = [\".git\"]\n");
+        var plug=(Window)Create(setup,"SetupWindow",Model(setup),false,new Action<string>(path=>{throw new Exception("Unexpected launch");}));
+        Get<TextBox>(plug,"Location").Text=@"C:\";
+        Mode(plug,true);
+        Render(plug,"plugin-only");
+        Check(Get<Button>(plug,"Go").IsEnabled,"Plugin-only should ignore desktop location");
+        Submit(plug);
+        var disabled=Path.Combine(home,"agentatlas",".desktop-disabled");
+        Check(File.Exists(panel) && File.Exists(runtime) && File.Exists(disabled) &&
+            !File.Exists(link) && !File.Exists(start) && !Directory.Exists(preferred) &&
+            Registry.CurrentUser.OpenSubKey(key)==null && Get<TextBlock>(plug,"Error").Text=="","Panel only should not install or launch Electron");
+        var upgrade=(Window)Create(setup,"SetupWindow",Model(setup),false,new Action<string>(path=>opened=path));
+        Check(Get<CheckBox>(upgrade,"PluginOnly").IsChecked==true,"Plugin mode not retained");
+        Mode(upgrade,false);
+        Submit(upgrade);
+        Check(File.Exists(opened) && !File.Exists(disabled),"Desktop not re-enabled");
+        var downgrade=(Window)Create(setup,"SetupWindow",Model(setup),false,new Action<string>(path=>opened=path));
+        Mode(downgrade,true);
+        Submit(downgrade);
+        Check(!File.Exists(opened) && File.Exists(disabled) && File.Exists(runtime) && File.Exists(panel),"Switch to plugin only");
+        Call(Model(setup),"Remove",true,false,report);
+        Check(!File.Exists(disabled) && !File.Exists(runtime) && !File.Exists(panel),"Plugin-only cleanup");
         File.WriteAllText(panel,"independent");
         var existing=(Window)Create(setup,"SetupWindow",Model(setup),false);
         var separate=Get<CheckBox>(existing,"Panel");
         Check(!separate.IsEnabled && separate.IsChecked==false && Get<Button>(existing,"Go").IsEnabled,
             "An independent installation must be left alone");
         Check(Registry.CurrentUser.OpenSubKey(key)==null,"Stale uninstall entry");
-        Console.WriteLine("PASS: Windows setup, WPF, offline desktop, Codex, rollback, reinstall, move, shortcuts, removal and selective cleanup");
+        Console.WriteLine("PASS: Windows setup, WPF, Electron, plugin-only, Codex, rollback, reinstall, move, shortcuts, removal and selective cleanup");
     }
 
     [STAThread]

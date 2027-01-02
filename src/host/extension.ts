@@ -4,6 +4,7 @@ import { lstat, readFile, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { Bridge } from './bridge.ts'
+import { desktopAction } from './desktopMode.ts'
 import type { Request } from '../core/types.ts'
 
 import { Updater } from './updates.ts'
@@ -65,6 +66,9 @@ function reveal(context: vscode.ExtensionContext, trace?: string) {
       try {
         let data
         switch (request.method) {
+          case 'desktop':
+            data = await desktopAction(request.input)
+            break
           case 'topics': {
             // VS Code serializes ArrayBuffers directly; no network access in the webview.
             const bytes = await readFile(join(directory.fsPath, 'topics.bin'))

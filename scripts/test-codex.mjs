@@ -12,6 +12,7 @@ import { browserChannel } from './browser.ts'
 import { cmd, encode, message, row, trace } from '../tests/fixtures.ts'
 import { UPDATE_TOOL, UPDATE_KEY } from '../src/core/updates.ts'
 import { PANEL_TOOL, PANEL_URI, panelUri, READ_TOOL, READING_TOOL, PACKET_KEY, BUILD_KEY } from '../src/core/panel.ts'
+import { DESKTOP_TOOL, DESKTOP_KEY } from '../src/core/desktop.ts'
 
 // A real local Codex app-server with an empty profile. No account, chat messages,
 // user history, hooks, or inference requests are needed to exercise an entrypoint.
@@ -90,6 +91,15 @@ try {
   assert.equal(service.tools[READING_TOOL].annotations.readOnlyHint, false)
   assert.equal(service.serverInfo.version, version)
   const call = (tool,args) => rpc('mcpServer/tool/call', {...selector,tool,arguments:args})
+  assert.deepEqual(service.tools[DESKTOP_TOOL]._meta.ui.visibility, ['app'])
+  assert.equal(service.tools[DESKTOP_TOOL].annotations.readOnlyHint,false)
+  const desktop = async request => (await call(DESKTOP_TOOL,{request}))._meta[DESKTOP_KEY]
+  if (process.platform === 'win32') {
+    assert.equal((await desktop({action:'configure',enabled:false})).enabled,false)
+    assert.match((await desktop({action:'open'})).error,/仅插件/)
+    assert.equal((await call(DESKTOP_TOOL,{request:{action:'open',id:'../../agentatlas'}})).isError,true)
+    assert.equal((await desktop({action:'configure',enabled:true})).enabled,true)
+  }
   assert.deepEqual(service.tools[UPDATE_TOOL]._meta.ui.visibility, ['app'])
   assert.equal(service.tools[UPDATE_TOOL].annotations.readOnlyHint, false)
   const update = async request => (await call(UPDATE_TOOL, {request}))._meta[UPDATE_KEY]
@@ -167,7 +177,15 @@ try {
   // version. The actual server's build marker is checked by read() above.
   let updatedBuild = '99.0.0'
   const readingWrites = []
+  let launch
   await page.exposeFunction('panelRead',async (tool,args) => {
+    if (tool === DESKTOP_TOOL) {
+      if (args.request.action === 'open') {
+        launch = args.request
+        return { content: [], _meta: { [DESKTOP_KEY]: { supported:true,enabled:true } } }
+      }
+      return call(tool,args)
+    }
     if (tool === UPDATE_TOOL) return call(tool,args)
     if (tool === READING_TOOL) {
       const result = await call(tool,args)
@@ -238,6 +256,18 @@ try {
     assert.deepEqual(children.sessions.map(s=>[s.thread,s.parentKind]),[['attached','side']])
     await rm(sideFile)
     await expect(p.getByTestId('switch')).toHaveText('本轮缓存诊断',{timeout:15000})
+    if (process.platform === 'win32') {
+      await action('打开 AgentAtlas App').click()
+      await expect.poll(()=>launch?.id).toBe(matched.preferred)
+      await action('偏好设置').click()
+      await p.getByRole('switch',{name:'仅插件模式'}).click()
+      await action('仅用插件').click()
+      await expect(action('打开 AgentAtlas App')).toHaveCount(0)
+      assert.equal((await desktop({action:'status'})).enabled,false)
+      await p.getByRole('switch',{name:'仅插件模式'}).click()
+      await expect(action('打开 AgentAtlas App')).toHaveCount(1)
+      await page.keyboard.press('Escape')
+    }
     await expect(p.locator('.thread-match')).toHaveText('本对话')
     await expect(p.locator('.panel-build')).toHaveText('v'+version)
     await expect(p.locator('.build-notice')).toHaveCount(0)

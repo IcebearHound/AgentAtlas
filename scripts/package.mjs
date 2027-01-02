@@ -50,7 +50,12 @@ try {
   for (const [kind, file] of [['codex','agentatlas-mcp'], ['portable','server']]) {
     await copyFile('dist/' + file + '.cjs', join(release, name + '-' + kind + '.cjs'))
   }
-  const assets = await Promise.all(['-codex.cjs', '-portable.cjs', '.vsix'].map(async suffix => {
+  const packages = ['-codex.cjs', '-portable.cjs', '.vsix']
+  if (process.platform === 'win32') {
+    await import('./package-windows.mjs')
+    packages.push('-Setup-x64.exe')
+  }
+  const assets = await Promise.all(packages.map(async suffix => {
     const file = name + suffix
     const data = await readFile(join(release, file))
     return { name: file, size: data.length, digest: 'sha256:' + createHash('sha256').update(data).digest('hex') }
@@ -60,4 +65,3 @@ try {
 } finally {
   await rm(stage,{recursive:true,force:true})
 }
-if (process.platform === 'win32') await import('./package-windows.mjs')

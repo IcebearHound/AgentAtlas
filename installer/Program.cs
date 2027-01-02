@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -23,14 +22,14 @@ namespace Atlas {
             try {
                 bool remove = args.Length == 1 && args[0] == "--uninstall";
 #if !SETUP
-                if (remove) {
+                if (remove || args.Length == 0) {
                     // Windows locks the running image. Do not uninstall from that image.
                     string copy = Path.Combine(Path.GetTempPath(), "AgentAtlas-" + Guid.NewGuid().ToString("N") + ".exe");
                     File.Copy(App.Location, copy);
                     Process.Start(Hidden(copy, "--maintenance"));
                     return 0;
                 }
-                if (args.Length != 1 || args[0] != "--maintenance") return RunDesktop(url=>Process.Start(url));
+                if (args.Length != 1 || args[0] != "--maintenance") return 2;
                 remove = true;
                 CleanCopy();
 #endif
@@ -72,52 +71,26 @@ namespace Atlas {
             }
         }
 
-        internal static string Address(Process server) {
-            var ready = System.Threading.Tasks.Task.Run(delegate {
-                string line;
-                while ((line = server.StandardOutput.ReadLine()) != null) {
-                    var url = Regex.Match(line, @"http://127\.0\.0\.1:\d+/");
-                    if (url.Success) return url.Value;
-                }
-                return null;
-            });
-            if (!ready.Wait(15000) || ready.Result == null) throw new IOException("本地服务没有启动，请检查安装位置或重新安装。");
-            return ready.Result;
-        }
-
-        static int RunDesktop(Action<string> browse) {
-            bool first;
-            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, Tray, out first)) {
-                if (!first) { show.Set(); return 0; }
-                var start = Hidden(Path.Combine(Path.GetDirectoryName(App.Location), "node.exe"), "server.cjs");
-                start.RedirectStandardOutput = true;
-                using (var server = Process.Start(start))
-                using (var menu = new Forms.ContextMenuStrip())
-                using (var icon = Icon.ExtractAssociatedIcon(App.Location))
-                using (var tray = new Forms.NotifyIcon { Icon = icon, ContextMenuStrip = menu })
-                using (var timer = new Forms.Timer { Interval = 350 }) {
-                    try {
-                        var url = Address(server);
-                        tray.Text = "AgentAtlas · " + url;
-                        EventHandler open = delegate { browse(url); };
-                        menu.Items.Add("打开 AgentAtlas", null, open);
-                        menu.Items.Add("离线查看文件", null, delegate { Process.Start(Path.Combine(start.WorkingDirectory,"AgentAtlas.html")); });
-                        menu.Items.Add("退出本地服务", null, delegate { Forms.Application.ExitThread(); });
-                        tray.DoubleClick += open;
-                        tray.Visible = true;
-                        timer.Tick += delegate {
-                            if (server.HasExited) Forms.Application.ExitThread();
-                            else if (show.WaitOne(0)) open(null, EventArgs.Empty);
-                        };
-                        timer.Start();
-                        open(null, EventArgs.Empty);
-                        Forms.Application.Run();
-                    } finally {
-                        tray.Visible = false;
-                        if (!server.HasExited) { server.Kill(); server.WaitForExit(5000); }
+        // Probe the installed renderer, preload and worker in an empty profile.
+        // A ready signal is only emitted after catalog IPC and React's first mount.
+        internal static void CheckDesktop(string dir) {
+            string temp = Path.Combine(Path.GetTempPath(), "atlas-check-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temp);
+            try {
+                var check = Hidden(Path.Combine(dir,"AgentAtlas.exe"), "--atlas-check --user-data-dir=\"" + temp + "\"");
+                check.EnvironmentVariables["CODEX_HOME"] = Path.Combine(temp,"empty");
+                check.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
+                using (var app = Process.Start(check)) {
+                    if (!app.WaitForExit(30000)) {
+                        app.Kill();
+                        app.WaitForExit(5000);
+                        throw new IOException("桌面应用启动超时，已停止安装。");
                     }
+                    // Zero can also mean a secondary instance exited without loading the app.
+                    if (app.ExitCode != 81) throw new IOException("桌面应用启动失败，请检查安装包与系统环境。");
                 }
-                return 0;
+            } finally {
+                try { Directory.Delete(temp,true); } catch (IOException) {} catch (UnauthorizedAccessException) {}
             }
         }
     }

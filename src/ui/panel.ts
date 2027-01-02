@@ -2,6 +2,7 @@ import { App } from '@modelcontextprotocol/ext-apps'
 import { BUILD_KEY, PACKET_KEY, READ_TOOL, READING_KEY, READING_TOOL, type PanelPacket, type PanelRequest, type TopicRequest } from '../core/panel.ts'
 import type { Response as AtlasResponse } from '../core/types.ts'
 import { decodeBase64 } from './base64.ts'
+import { DESKTOP_KEY, DESKTOP_TOOL, type DesktopAction, type DesktopStatus } from '../core/desktop.ts'
 
 declare const ATLAS_VERSION: string
 
@@ -74,6 +75,14 @@ export async function readPanel(request: PanelRequest): Promise<AtlasResponse> {
   }
   const stream = new Blob(chunks).stream().pipeThrough(new DecompressionStream('gzip'))
   return new Response(stream).json()
+}
+
+export async function panelDesktop(request: DesktopAction) {
+  const app = await connect()
+  const result = await app.callServerTool({ name: DESKTOP_TOOL, arguments: { request } }, { timeout: 15000 })
+  const status = result._meta?.[DESKTOP_KEY] as DesktopStatus | undefined
+  if (!status || result.isError) throw Error('请重启 agentatlas MCP 服务，再打开面板。')
+  return status
 }
 
 export async function panelUpdate(request: UpdateRequest) {

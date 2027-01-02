@@ -6,7 +6,8 @@ import { associate, forgetTerm, linkableChecks, marksFor, withMark } from '../co
 import { NO_TERMS, type ProjectTerm } from '../core/terms.ts'
 import { demoMarks, demo as sampleTrace } from '../core/demo.ts'
 import { projectHandle, type Branch, type CheckLinks, type Entry, type LinkEdits, type Mark, type Marks, type NodeStatus, type Session } from '../core/types.ts'
-import { caption, extension, panel, recall, remember, standalone } from './bridge.ts'
+import { caption, desktop, extension, panel, recall, remember, standalone } from './bridge.ts'
+import { AppButton, canJump, CodexButton, useDesktop } from './Desktop.tsx'
 import { useSource } from './useSource.ts'
 import { useDirections } from './useDirections.ts'
 import { SideEvidence, SideScope } from './SideChats.tsx'
@@ -38,7 +39,7 @@ import { Compare, Export, FilterMenu, FindDialog, RelationDialog, Revisit } from
 import { Guide, Preferences, useUpdates, type Settings } from './Settings.tsx'
 
 declare const ATLAS_VERSION: string
-const defaultSettings: Settings = { theme: panel ? 'system' : 'light', mini: true }
+const defaultSettings: Settings = { theme: panel || desktop ? 'system' : 'light', mini: true }
 function BuildNotice({ settings }: { settings: () => void }) {
   const [installed,set] = useState(document.documentElement.dataset.installed)
   useEffect(()=>{
@@ -86,6 +87,7 @@ function useSaved<T>(key: string, fallback: T, error: () => void): [T, (value: T
 
 export function App({ recover }: { recover: boolean }) {
   const source = useSource(recover)
+  const control = useDesktop()
   const { session, start, end, entries, warnings } = source.segment
   const waiting = source.waiting
   const demo = session.source === 'demo' && !waiting
@@ -378,7 +380,7 @@ export function App({ recover }: { recover: boolean }) {
     if (await source.importFile(input)) { changeView('directions'); resetView(); notify('已在本机解析会话') }
   }
   const upload = () => {
-    if (extension) { void importLog(); return }
+    if (extension || desktop) { void importLog(); return }
     file.current?.click()
   }
   const returnToThread = async () => {
@@ -487,6 +489,7 @@ export function App({ recover }: { recover: boolean }) {
     const keydown = (e: KeyboardEvent) => {
       if (document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) return
       if (e.key === 'F1') { e.preventDefault(); openModal('guide'); return }
+      if (desktop && e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); upload(); return }
       if (e.altKey && e.key === 'ArrowLeft' && project == null) {
         const action = origin ? restoreOrigin : view === 'knowledge' && back
         if (action) { e.preventDefault(); void action() }
@@ -554,6 +557,7 @@ export function App({ recover }: { recover: boolean }) {
           }}><FolderClosed size={17} /><span className="project-name">{projectSessions[0]?.project ?? session.project}</span></button>
         <ChevronRight className="crumb-right" size={14} /></>}
         <button className="session-crumb" data-testid="switch" title="切换项目与会话" aria-label="切换项目与会话" onClick={() => openModal('switch')}>
+          {desktop && <span className="session-label">会话</span>}
           <strong title={title}>{title}</strong><ChevronDown size={15} />
         </button>
       </div>
@@ -566,6 +570,9 @@ export function App({ recover }: { recover: boolean }) {
       </div>
       {demo && project == null && <span className="sample-badge">示例</span>}
       <div className="top-actions">
+        <AppButton control={control} session={waiting || project ? undefined : session} error={notify}/>
+        {desktop && (project == null && canJump(session)
+          ? <CodexButton session={session} error={notify}/> : <CodexButton error={notify}/>)}
         {project == null && !waiting && <button className={`connection ${watching || (demo && source.catalog.connected) ? 'connected' : ''}`}
           title={source.live ? '仅切换本地增量读取，不影响 Codex 执行' : source.browsing ? '返回最新片段' : '选择本机 Codex 会话'}
           onClick={() => source.live ? player.replaying ? player.jump(null) : toggleWatch() : source.browsing ? seek(100) : openModal('switch')}>
@@ -714,10 +721,10 @@ export function App({ recover }: { recover: boolean }) {
     {dropping && <div className="drop-zone"><Upload size={35} />松开即可导入 Codex 记录</div>}
     {toast && createPortal(<div className="toast" role="status">{toast}</div>, document.querySelector('dialog[open]') || document.body)}
     <SelectionMenu key={session.id} notify={notify}/>
-    {modal === 'switch' && <SessionPicker source={source} close={close} open={open} upload={upload} project={key => { close(); overview(key) }} />}
+    {modal === 'switch' && <SessionPicker source={source} close={close} open={open} upload={upload} project={key => { close(); overview(key) }} error={notify} />}
     {modal === 'seek' && <SegmentPicker segment={source.segment} close={close} jump={seek} />}
     {modal === 'guide' && <Guide close={close} sample={() => open(sampleTrace.session)}/>}
-    {(modal === 'settings' || modal === 'updates') && <Preferences settings={settings} guide={() => openModal('guide')} updates={updates} showUpdates={modal === 'updates'} change={updateSettings} close={close} connected={source.catalog.connected}
+    {(modal === 'settings' || modal === 'updates') && <Preferences control={control} settings={settings} guide={() => openModal('guide')} updates={updates} showUpdates={modal === 'updates'} change={updateSettings} close={close} connected={source.catalog.connected}
       trace={source.catalog.sessions[0]?.source === 'trace'} count={source.catalog.sessions.length}
       reset={() => { setSettings(defaultSettings); correct({}); saveNotes({}); saveReads(null); saveMarks({}); saveChecks({}); saveTerms({}); saveSample(demoMarks); source.follow(true); notify('已清除本地标注与偏好') }} />}
     {modal === 'note' && node && <NoteEditor node={node} close={close} save={value => {

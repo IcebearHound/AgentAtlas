@@ -15,8 +15,9 @@ const panel = { ATLAS_PANEL: 'true', ATLAS_VERSION: JSON.stringify(version) }
 const [view] = await Promise.all([
   build({ ...web, define: panel, outfile: 'dist/panel/app.js', write: false, metafile: true }),
   build({ ...web, entryPoints: ['src/ui/web.ts'], define: { ...panel, ATLAS_PANEL: 'false' }, outfile: 'dist/web/app.js' }),
-  build({ ...shared, entryPoints: ['src/host/worker.ts', 'src/host/extension.ts'],
-    platform: 'node', format: 'cjs', target: 'node22', external: ['vscode'], define: panel, outdir: 'dist', outExtension: { '.js': '.cjs' } }),
+  build({ ...shared, entryPoints: ['src/host/worker.ts', 'src/host/extension.ts', 'src/host/desktop.ts', 'src/host/preload.ts'],
+    platform: 'node', format: 'cjs', target: 'node22', external: ['vscode','electron'], define: panel, outdir: 'dist', outExtension: { '.js': '.cjs' } }),
+  copyFile('assets/icon.png', 'dist/icon.png'),
   copyFile('src/ui/index.html', 'dist/web/index.html'),
   copyFile('src/ui/icon.svg', 'dist/web/icon.svg'),
   writeFile('dist/web/topics.bin', weights),

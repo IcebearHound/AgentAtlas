@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, ChevronLeft, ChevronRight, Compass, Download, Map, Palette, RefreshCw, Settings2, ShieldCheck, Trash2 } from 'lucide-react'
 import { interval, newer, type UpdateRequest, type UpdateStatus } from '../core/updates.ts'
-import { clearMemory, extension, panel, standalone, updateHost } from './bridge.ts'
+import { clearMemory, desktop, extension, panel, standalone, updateHost } from './bridge.ts'
+import { DesktopPreference, type DesktopControl } from './Desktop.tsx'
 import { activatePage, type Resume } from './hot.ts'
 import { ConfirmRemoval, Dialog, Disclosure } from './shared.tsx'
 
@@ -26,7 +27,7 @@ export function useUpdates(settings: Settings, resume: Resume) {
       if (!('running' in result)) throw Error('请重新打开 AgentAtlas。')
       set(result)
       if (applying && !result.error) {
-        if (extension) finish(true)
+        if (extension || desktop) finish(true)
         else await activatePage(result.running, resume)
       }
     } catch (e) {
@@ -48,26 +49,27 @@ export function useUpdates(settings: Settings, resume: Resume) {
 }
 
 type Props = {
+  control: DesktopControl
   close: () => void; settings: Settings; change: (s: Settings) => void; connected: boolean
   trace: boolean; count: number; reset: () => void; guide: () => void; updates: ReturnType<typeof useUpdates>; showUpdates: boolean
 }
-export function Preferences({ close, settings, change, connected, trace, count, reset, guide, updates, showUpdates }: Props) {
+export function Preferences({ control, close, settings, change, connected, trace, count, reset, guide, updates, showUpdates }: Props) {
   const { state, action, run, installed, enabled, pending } = updates
   const [section, expand] = useState<'updates' | 'data' | 'confirm' | undefined>(showUpdates || pending || installed ? 'updates' : undefined)
   const applying = action === 'apply'
-  const busy = applying ? '正在校验并更新…' : action === 'configure' ? '正在保存…' : action === 'status' ? '正在读取…' : action ? '正在检查…' : ''
+  const busy = applying ? (desktop ? '正在下载并校验安装器…' : '正在校验并更新…') : action === 'configure' ? '正在保存…' : action === 'status' ? '正在读取…' : action ? '正在检查…' : ''
   useEffect(() => { if (panel) void run({ action: 'status' }) }, [])
   if (section === 'confirm') return <ConfirmRemoval title="清除本地标注并重置偏好？" action="确认清除"
     cancel={() => expand('data')} confirm={() => { clearMemory(); reset(); close() }}>
     将重置偏好，并清除这里所有项目的路线已读记录、自评、笔记、术语和关系标注。此操作无法撤销。会话和复盘文件会保留。
   </ConfirmRemoval>
-  const status = busy || (installed ? '安装完成，请按 VS Code 提示重载窗口。' :
+  const status = busy || (installed ? (desktop ? '已保存，请退出应用后运行安装器。' : '安装完成，请按 VS Code 提示重载窗口。') :
     state.error ? (pending ? 'v' + pending + ' · ' : '') + state.error :
     pending ? (pending === state.running ? '新版已就绪' : '发现正式版') + ' v' + pending :
     state.checked ? '已是最新版本 · ' + new Date(state.checked).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) + ' 检查' :
     'GitHub Releases · 正式版')
   const source = panel ? 'Codex 对话面板' : standalone ? '仅此浏览器' : trace ? '独立事件流' : connected ? count + ' 个本地会话' : '未连接本地会话'
-  const summary = busy || (installed ? '等待重载' : state.error ? '更新遇到问题' : pending ? '新版 v' + pending : !enabled ? '仅手动检查' : '')
+  const summary = busy || (installed ? (desktop ? '安装器已保存' : '等待重载') : state.error ? '更新遇到问题' : pending ? '新版 v' + pending : !enabled ? '仅手动检查' : '')
   return <Dialog title="偏好设置" icon={Settings2} close={applying ? () => {} : close} className="preferences">
     <fieldset disabled={applying}>
       <label className="setting"><Palette size={17}/><span className="grow">界面主题</span>
@@ -78,6 +80,7 @@ export function Preferences({ close, settings, change, connected, trace, count, 
       <label className="setting"><Map size={17}/><span className="grow">画布小地图<small>在宽屏执行树上显示位置概览</small></span>
         <input type="checkbox" role="switch" aria-label="画布小地图" checked={settings.mini} onChange={e => change({ ...settings, mini: e.target.checked })} />
       </label>
+      <DesktopPreference control={control}/>
       <button className="setting tour-link" onClick={guide}><Compass size={17}/>使用导览<kbd aria-hidden="true">F1</kbd><ChevronRight size={16}/></button>
       {!standalone && <Disclosure title="版本与更新" icon={RefreshCw} open={section === 'updates'}
         toggle={() => expand(section === 'updates' ? undefined : 'updates')}
@@ -88,7 +91,7 @@ export function Preferences({ close, settings, change, connected, trace, count, 
             <small role="status" className={state.error && !busy ? 'update-error' : ''}>{status}</small>
             {!installed && (pending ?
               <button disabled={!!busy} className="btn primary" onClick={() => run({ action: 'apply', version: pending })}>
-                <Download/>{extension ? '安装新版' : pending === state.running ? '切换新版' : '原地更新'}</button> :
+                <Download/>{desktop ? '下载安装器' : extension ? '安装新版' : pending === state.running ? '切换新版' : '原地更新'}</button> :
               <button disabled={!!busy} className="btn" onClick={() => run({ action: 'check' })}><RefreshCw className={busy ? 'spin' : ''}/>检查更新</button>)}
           </div>
           {pending && state.error && !busy && <button className="text-button" onClick={() => run({ action: 'check' })}>重新检查更新</button>}

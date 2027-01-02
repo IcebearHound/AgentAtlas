@@ -7,7 +7,8 @@ import { interval, newer, stable, type UpdateRequest, type UpdateStatus } from '
 
 const repository = 'https://github.com/IcebearHound/AgentAtlas/releases/'
 const limit = 32 * 1024 * 1024
-type Kind = 'codex' | 'portable' | 'vsix'
+const windowsLimit = 320 * 1024 * 1024
+type Kind = 'codex' | 'portable' | 'vsix' | 'windows'
 type Asset = { name: string; size: number; digest: string }
 type Release = { version: string; assets: Asset[] }
 type Feed = (asset?: string) => Promise<Buffer>
@@ -15,7 +16,8 @@ type Feed = (asset?: string) => Promise<Buffer>
 // Public release files avoid GitHub's shared unauthenticated API quota.
 // Only the fixed repository and its asset CDN, with no credentials or session data.
 async function github(asset?: string) {
-  const signal = AbortSignal.timeout(asset ? 75000 : 15000)
+  const setup = asset?.endsWith('-Setup-x64.exe')
+  const signal = AbortSignal.timeout(setup ? 300000 : asset ? 75000 : 15000)
   const options = { signal, redirect: 'manual' as const }
   try {
     let response = await fetch(repository + (asset ? 'download/' + asset : 'latest/download/agentatlas-latest.json'), options)
@@ -38,7 +40,7 @@ async function github(asset?: string) {
       const { value: chunk, done } = await reader.read()
       if (done) break
       size += chunk.byteLength
-      if (size > (asset ? limit : 64 * 1024)) { await reader.cancel(); throw Error() }
+      if (size > (setup ? windowsLimit : asset ? limit : 64 * 1024)) { await reader.cancel(); throw Error() }
       chunks.push(chunk)
     }
     return Buffer.concat(chunks)
@@ -111,10 +113,11 @@ export class Updater {
     const latest = release.version
     if (typeof latest !== 'string' || !stable.test(latest) || !Array.isArray(release.assets))
       throw Error('未找到有效的正式版。')
-    const name = 'AgentAtlas-' + latest + (this.kind === 'vsix' ? '.vsix' : '-' + this.kind + '.cjs')
+    const name = 'AgentAtlas-' + latest + (this.kind === 'windows' ? '-Setup-x64.exe' : this.kind === 'vsix' ? '.vsix' : '-' + this.kind + '.cjs')
+    const max = this.kind === 'windows' ? windowsLimit : limit
     const asset = release.assets.find(a => a.name === name)
     if (newer(latest, this.state.running) && (!asset ||
-      !Number.isSafeInteger(asset.size) || asset.size < 1 || asset.size > limit || !/^sha256:[a-f0-9]{64}$/.test(asset.digest)))
+      !Number.isSafeInteger(asset.size) || asset.size < 1 || asset.size > max || !/^sha256:[a-f0-9]{64}$/.test(asset.digest)))
       throw Error('新版缺少可校验的更新包，请稍后重试。')
     this.selected = asset
     this.state = { running: this.state.running, enabled: this.state.enabled, latest, checked: Date.now() }
@@ -149,7 +152,7 @@ export class Updater {
           if (data.length !== asset.size || 'sha256:' + createHash('sha256').update(data).digest('hex') !== asset.digest)
             throw Error('更新包完整性校验失败，已保留当前版本。')
           await this.install(req.version, data)
-          if (this.kind !== 'vsix') this.state = { ...this.state, running: req.version, error: undefined }
+          if (this.kind === 'codex' || this.kind === 'portable') this.state = { ...this.state, running: req.version, error: undefined }
         } finally { this.applying = false }
       } else throw Error('无效的更新操作。')
       return this.state

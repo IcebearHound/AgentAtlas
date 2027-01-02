@@ -21,7 +21,8 @@ namespace Atlas {
         readonly Routes routes;
         readonly Button go, back;
         readonly TextBox location;
-        readonly CheckBox panel, desktop, removePanel, preference;
+        readonly CheckBox panel, desktop, pluginOnly, removePanel, preference;
+        bool savedPanel, savedShortcut;
         readonly TranslateTransform nudge = new TranslateTransform();
         readonly Action<string> open;
         bool busy, valid, removing, reviewing, finished;
@@ -51,6 +52,7 @@ namespace Atlas {
             Get<Canvas>("Network").Children.Add(routes);
             go=Btn("Go"); back=Btn("Back");
             panel=Get<CheckBox>("Panel"); desktop=Get<CheckBox>("Desktop");
+            pluginOnly=Get<CheckBox>("PluginOnly");
             removePanel=Get<CheckBox>("RemovePanel"); preference=Get<CheckBox>("RemovePreference");
             location=Get<TextBox>("Location");
             foreach (string name in new[]{"Handle","TitleBar"}) Get<Border>(name).MouseLeftButtonDown += delegate { DragMove(); };
@@ -80,7 +82,7 @@ namespace Atlas {
             };
             removePanel.Click += delegate { Selected(); };
             preference.Click += delegate { Selected(); };
-            foreach (var toggle in new[]{panel,desktop,removePanel,preference}) {
+            foreach (var toggle in new[]{panel,desktop,pluginOnly,removePanel,preference}) {
                 toggle.Click += delegate {
                     if (!routes.Playing) return;
                     var knob=(FrameworkElement)toggle.Template.FindName("knob",toggle);
@@ -103,6 +105,14 @@ namespace Atlas {
             bool independent=model.Independent;
             panel.IsEnabled=!independent;
             panel.IsChecked=!independent;
+            pluginOnly.IsEnabled=!independent;
+            pluginOnly.IsChecked=!independent && !model.Installed && model.Managed && model.PluginOnly;
+            pluginOnly.Click += delegate { SwitchMode(); Validate(); };
+            Label("PluginPath").Text=model.Panel;
+            Label("PluginPath").ToolTip=model.Panel;
+            Label("PluginNote").Text=model.Installed ? "将移除已安装的桌面应用和快捷方式，保留个人数据。" :
+                "只安装对话面板及其运行时，不创建桌面或开始菜单快捷方式。";
+            SwitchMode();
             Label("PanelLabel").Text=independent ? "Codex 面板已单独安装" : model.Managed ? "同步更新 Codex 对话面板" : "安装 Codex 对话面板";
             panel.ToolTip=model.Panel + (model.Managed ? "" : "\n面板使用独立运行时，可单独保留。");
             location.Text=model.Current ?? model.Default;
@@ -162,17 +172,30 @@ namespace Atlas {
         void Outline() {
             Get<Border>("Outline").BorderBrush=Color(!valid ? "#FFA48D" : location.IsKeyboardFocusWithin ? "#D4D0FF" : "#92C6BBFF");
         }
+        bool Only { get { return pluginOnly.IsChecked==true; } }
+        void SwitchMode() {
+            ShowPart("AppLocation",!Only); ShowPart("PluginLocation",Only);
+            if (Only) {
+                savedPanel=panel.IsChecked==true; savedShortcut=desktop.IsChecked==true;
+                panel.IsChecked=true; desktop.IsChecked=false;
+            } else if (!desktop.IsEnabled) {
+                panel.IsChecked=savedPanel; desktop.IsChecked=savedShortcut;
+            }
+            desktop.IsEnabled=!Only;
+            panel.IsEnabled=!Only && !model.Independent;
+        }
         void Caption(string text) {
             Label("Action").Text=text;
             AutomationProperties.SetName(go,text);
         }
         void Validate() {
             Error("");
-            Label("PanelNote").Text=!panel.IsEnabled ? "本次安装不会改动已有面板" :
+            Caption(Only ? (model.Installed ? "移除桌面版并安装插件" : "仅安装插件") : model.Installed ? "重新安装并打开" : "安装并打开");
+            Label("PanelNote").Text=model.Independent ? "本次安装不会改动已有面板" :
                 panel.IsChecked==true ? "请先完全退出 Codex，安装时自动固定到「＋」菜单" : "只安装工作台，不改动 Codex";
             location.ToolTip=location.Text;
             var space=Label("Space");
-            try { space.Text=model.Validate(location.Text,panel.IsChecked==true); valid=true; }
+            try { space.Text=Only ? model.ValidatePlugin() : model.Validate(location.Text,panel.IsChecked==true); valid=true; }
             catch (Exception ex) { space.Text=ex.Message; valid=false; }
             space.ToolTip=space.Text;
             space.Foreground=Color(valid ? "#E7E5FF" : "#FFD1BB");
@@ -188,7 +211,6 @@ namespace Atlas {
             back.IsDefault=false; go.IsDefault=true;
             go.Background=(Brush)view.FindResource("Primary");
             go.Foreground=Color("#1F1442");
-            Caption(model.Installed ? "重新安装并打开" : "安装并打开");
             Validate();
             Enter();
         }
@@ -253,7 +275,7 @@ namespace Atlas {
             if (finished) { Close(); return; }
             if (removing && !reviewing) { Removal(true); return; }
             bool uninstall=removing;
-            string path=location.Text;
+            string path=Only ? null : location.Text;
             bool shortcut=desktop.IsChecked==true, connect=panel.IsChecked==true;
             bool dropPanel=removePanel.IsChecked==true, reset=preference.IsChecked==true;
             Error("");
@@ -273,7 +295,7 @@ namespace Atlas {
                 if (uninstall) Selected(); else InstallPage();
                 Error(ex is UnauthorizedAccessException ? "没有写入权限，请选择当前用户可写的目录。" :
                     ex is IOException && ((ex.HResult & 65535)==32 || (ex.HResult & 65535)==33) ?
-                    "程序正在使用中。请退出托盘中的 AgentAtlas 和 Codex，再重试。" : ex.Message);
+                    "程序正在使用中。请退出 AgentAtlas 和 Codex，再重试。" : ex.Message);
                 return;
             }
             Lock(false);
@@ -281,9 +303,9 @@ namespace Atlas {
             ShowPart("InstallPage",false); ShowPart("RemovePage",false); ShowPart("Back",false); ShowPart("Outcome",true);
             Title=Label("Heading").Text=uninstall ? (model.Installed ? "卸载完成" : "清理完成") : "安装完成";
             Label("Result").Text=uninstall ? "已移除所选内容。\n你的会话、复盘和笔记仍在原处。" :
-                "正在浏览器中打开工作台。\n"+(connect ? model.PanelMessage :
-                "双击托盘图标可重新打开，右键可退出服务。");
-            if (!uninstall) {
+                (Only ? "已安装 Codex 插件。\n" : "正在打开 AgentAtlas 桌面应用。\n")+
+                (connect ? model.PanelMessage : "从开始菜单即可再次打开工作台。");
+            if (!uninstall && !Only) {
                 try { open(IO.Combine(Installation.Folder(path),"AgentAtlas.exe")); }
                 catch (Exception ex) { Label("Result").Text="请从开始菜单打开 AgentAtlas。"; Error(ex.Message); }
             }
