@@ -37,11 +37,13 @@ test('a partial append is buffered, reassembled and decoded only once',async()=>
   const first=await reader.get({...session(),size:buffer.length},read)
   assert.equal(first.entries.length,2)
   assert.equal(first.warnings.partial,true)
+  assert.equal(first.partialFrom,Buffer.byteLength(initial))
   buffer=Buffer.concat([buffer,last.subarray(split)])
   const second=await reader.get({...session(),size:buffer.length},read)
   assert.equal(second.entries.length,3)
   assert.equal(second.entries.at(-1)!.output,'修复😀通过')
   assert.equal(second.warnings.partial,false)
+  assert.equal(second.partialFrom,undefined)
   assert.equal(reads[1],last.length+1)
 })
 test('forward paging starts at a complete UTF-8 record and each adjacent page is disjoint',async()=>{

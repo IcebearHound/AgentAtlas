@@ -17,6 +17,7 @@ export function createRouteProjection(map: DirectionMap, title: string, review?:
   const full = () => review ? reviewed ??= buildRouteMap(map, title, review, encoder) : infer().routeMap
   return {
     get routeMap() { return full() },
+    get automatic() { return infer().routeMap },
     get tasks() { return tasks ??= infer().tasks() },
     get knowledge() { return knowledge ??= knowledgeMap(map, review, encoder, full) },
   }

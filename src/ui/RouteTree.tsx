@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Component, memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUpRight, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
   ExternalLink, GitFork, ListTree, LocateFixed, Search, X } from 'lucide-react'
 import { filterRoutes, finding, flattenRoutes, inOutcome, outcomes, routeStates, verdict,
@@ -13,7 +13,11 @@ import type { RouteProps } from './Directions.tsx'
 import { Blank, shortDate } from './shared.tsx'
 
 export interface RoutePosition { all?: boolean; auto?: boolean; raw?: boolean; selected?: string | null; folded?: Set<string>; outcome?: Outcome }
-interface Props {
+export interface ReadingStatus {
+  unread: Map<string,number>
+  markRead: (id: string) => void
+}
+interface Props extends ReadingStatus {
   map: RouteMap
   term: string
   clearSearch: () => void
@@ -23,9 +27,56 @@ interface Props {
   single: (task: string, method?: string) => void
   conversation: () => void
   reviewAvailable?: boolean
+  opening: boolean
 }
 const empty = new Set<string>()
 const noStages: Stage[] = []
+interface ViewportProps {
+  pane: RefObject<HTMLDivElement | null>
+  map: RouteMap
+  pause: () => void
+  children: ReactNode
+}
+// A stage can become a compact branch, or move under a different topic.
+// Read the old label's position before React changes the DOM, not from a
+// resize callback after the reader has already seen the new layout.
+class RouteViewport extends Component<ViewportProps> {
+  getSnapshotBeforeUpdate(prev: ViewportProps) {
+    const box = this.props.pane.current
+    if (prev.map === this.props.map || !box) return null
+    const view = box.getBoundingClientRect()
+    const visible = (r: DOMRect) => r.top < view.bottom && r.bottom > view.top
+    const detail = box.querySelector('.route-detail')?.getBoundingClientRect()
+    if (detail && visible(detail)) return { selector: '.route-detail', top:detail.top }
+    if (!box.scrollTop && !box.querySelector('.branch-option[aria-pressed=true]')) return null
+    const middle = view.top + view.height / 2
+    let best = Infinity, anchor = null
+    for (const label of box.querySelectorAll<HTMLElement>('[data-anchor]')) {
+      const r = label.getBoundingClientRect()
+      const distance = Math.abs(r.top + r.height / 2 - middle)
+      if (!visible(r) || distance >= best) continue
+      best = distance
+      anchor = { selector:'[data-anchor="' + CSS.escape(label.dataset.anchor!) + '"]', top:r.top }
+    }
+    return anchor
+  }
+  componentDidUpdate(_: ViewportProps, _state: unknown, anchor: { selector:string; top:number } | null) {
+    const box = this.props.pane.current
+    const label = anchor && box?.querySelector(anchor.selector)
+    if (box && label && anchor) {
+      const delta = label.getBoundingClientRect().top - anchor.top
+      if (Math.abs(delta) >= .5) box.scrollTop += delta
+    }
+  }
+  render() {
+    const { pane, pause, children } = this.props
+    return <div className="branch-scroll" ref={pane} onWheel={pause} onTouchMove={pause}
+      onPointerDown={pause}
+      onKeyDown={e => { if (['PageUp','PageDown','Home','End','ArrowDown','ArrowUp'].includes(e.key)) pause() }}>
+      {children}
+    </div>
+  }
+}
 const legend = {
   adopted: ['✓', '采用'], redirected: ['↘', '转向'], discarded: ['×', '淘汰'], open: ['○', '未解决'],
 }
@@ -203,10 +254,10 @@ function synopsis(node: RouteNode, inner: boolean, reading?:Reading) {
   return (tag ? tag + ' · ' : '') + brief(text, 46)
 }
 
-function StageBranch({ node, stage, latest, index, attrs, active, pick, inspect, reading, summary }: {
+function StageBranch({ node, stage, latest, index, attrs, active, pick, inspect, reading, summary, fresh }: {
   node:RouteNode; stage:Stage; latest:boolean; index:number; attrs:{'data-branch':string; className:string}
   active:boolean; pick:()=>void; inspect:Props['inspect']
-  reading?:Reading; summary:()=>void
+  reading?:Reading; summary:()=>void; fresh:boolean
 }) {
   const d = node.detail!
   const r = stage.progress
@@ -245,8 +296,8 @@ function StageBranch({ node, stage, latest, index, attrs, active, pick, inspect,
       <span className="stage-why" title={d.why}>{stage.problem}</span>
       <span className="stage-label">{d.state === 'planned' ? '方案' : '尝试'}</span>
       <button className="branch-option" aria-pressed={active} data-recent aria-label={node.title + ' · ' + routeStates[d.state]}
-          onClick={pick} title="查看方案和原始依据">
-        <strong>{node.title}</strong>
+          onClick={pick} aria-description={fresh ? '未读' : undefined} title={(fresh ? '未读 · ' : '') + '查看方案和原始依据'}>
+        <strong data-anchor={node.id}>{node.title}</strong>
       </button>
       <span className="stage-label">{label || (later?'同主题后续':'进度')}</span>
       {result ? result.source ?
@@ -280,11 +331,11 @@ function StageBranch({ node, stage, latest, index, attrs, active, pick, inspect,
 
 // A selection only affects its old and new topic. Keep other branches
 // mounted without rebuilding their text, icons and event handlers.
-type BranchActions = { pick: (id?: string) => void; toggle: (id: string) => void; inspect: Props['inspect'] }
-const TopicBranch = memo(function TopicBranch({ root, folded, stages, ages, summaries, outcome, term, actions, path = [], detail }: {
+type BranchActions = { pick: (id?: string) => void; toggle: (id: string) => void; inspect: Props['inspect']; markRead: Props['markRead'] }
+const TopicBranch = memo(function TopicBranch({ root, folded, stages, ages, summaries, outcome, term, actions, path = [], detail, unread }: {
   root: RouteNode; folded: Set<string>; stages: Stage[]; ages: Map<string,number>
   summaries: Map<string,Reading[]>; outcome: Outcome; term: string
-  actions: RefObject<BranchActions>; path?: RouteNode[]; detail?: ReactNode
+  actions: RefObject<BranchActions>; path?: RouteNode[]; detail?: ReactNode; unread: Map<string,number>
 }) {
   const selected = path.at(-1)
   const pick = (id?: string) => actions.current.pick(id)
@@ -307,16 +358,22 @@ const TopicBranch = memo(function TopicBranch({ root, folded, stages, ages, summ
     const members = n.members?.map(m => (m.side ? '侧聊 · ' : '') + m.title)
     const caption = members && members.length > 1 ? members.length + ' 轮归并' : n.caption
     const status = d && (n.title + ' · ' + routeStates[d.state])
+    const fresh = unread.has(n.id) || !expanded && flattenRoutes(n.children).some(c => unread.has(c.id))
+    const open = () => {
+      if (active) actions.current.markRead(n.id)
+      pick(active ? undefined : n.id)
+    }
     return <li key={n.id} className={branch ? 'fork' : ''} data-level={level}>
-      <div className={'route-knot ' + (d ? 'option' : 'cluster') + (stage ? ' trace' : '') +
+      <div data-unread={fresh || undefined} className={'route-knot ' + (d ? 'option' : 'cluster') + (stage ? ' trace' : '') +
         (active ? ' chosen' : d && !inOutcome(n, outcome) ? ' context' : '')}>
         {d ? <>
           {stage ? <StageBranch node={n} stage={stage} latest={n.id === stages.at(-1)?.id} index={index+1} active={active}
-            reading={root.detail ? undefined : context} summary={()=>pick(root.id)}
-            attrs={{...attrs,className: 'stage-line ' + attrs.className}} pick={() => pick(active ? undefined : n.id)} inspect={ref => actions.current.inspect(ref)}/> :
-            <button className="branch-option" aria-pressed={active} aria-label={status}
-              onClick={() => pick(active ? undefined : n.id)} title={status}>
-              <strong {...attrs}>{n.title}</strong>
+            reading={root.detail ? undefined : context} summary={()=>pick(root.id)} fresh={fresh}
+            attrs={{...attrs,className: 'stage-line ' + attrs.className}} pick={open}
+            inspect={ref => { actions.current.markRead(n.id); actions.current.inspect(ref) }}/> :
+            <button className="branch-option" aria-pressed={active} aria-label={status} aria-description={fresh ? '未读' : undefined}
+              onClick={open} title={fresh ? '未读 · ' + status : status}>
+              <strong {...attrs} data-anchor={n.id}>{n.title}</strong>
               <span className="route-outcome"><Mark state={d.state}/><span>
                 {n.side && <small className="side-tag" title={n.side}>侧聊</small>}{synopsis(n,branch,context)}
                 {context?.approach?.method===n.id && context.boundary?.label==='用户反馈' &&
@@ -345,11 +402,10 @@ const TopicBranch = memo(function TopicBranch({ root, folded, stages, ages, summ
   return render(root, 1)
 })
 
-export function RouteTree({ map, term, clearSearch, position, move, inspect, single, reviewAvailable, conversation }: Props) {
+export function RouteTree({ map, term, clearSearch, position, move, inspect, single, reviewAvailable, conversation, unread, markRead, opening }: Props) {
   const surface = useRef<HTMLDivElement>(null)
   const pane = useRef<HTMLDivElement>(null)
-  const [held, hold] = useState(false)
-  const [seen, acknowledge] = useState('')
+  const tracking = useRef<'opening' | 'reading' | 'following'>('opening')
   const outcome = position.outcome || 'all'
   const summaries = useMemo(()=>readingsByTopic(map.readings),[map.readings])
   const roots = useMemo(() => {
@@ -375,7 +431,6 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
   const latest = matches.find(n => n.id === map.latest)
   const stages = browsing ? noStages : map.stages
   const stamp = stages.at(-1)?.id || ''
-  const revision = [stamp, latest?.detail?.state, latest?.event?.id, stages.at(-1)?.result?.text].join('|')
   const ages = useMemo(() => {
     const result = new Map<string,number>()
     for (const [index,stage] of stages.entries()) {
@@ -397,9 +452,7 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
       box.scrollTop = center && bottom <= view.height - 6 ? 0 : desired
     }
   }
-  const pause = () => {
-    if (!held) { acknowledge(revision); hold(true) }
-  }
+  const pause = () => { tracking.current = 'reading' }
   const toggle = (id: string) => {
     pause()
     const next = new Set(folded)
@@ -413,6 +466,7 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
     // The selected topic can cite a solution outside the search results.
     // Reveal the full path instead of closing the only visible detail.
     if (id) {
+      markRead(id)
       let trail = pathTo(roots,id)
       if (term && !trail.length) {
         trail = pathTo(map.roots,id)
@@ -422,38 +476,32 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
     }
     move({ ...position, selected: id || null, folded: next.size === (position.folded?.size ?? 0) ? position.folded : next })
   }
-  const actions = useRef({ pick, toggle, inspect })
-  useLayoutEffect(() => { actions.current = { pick, toggle, inspect } })
+  const actions = useRef({ pick, toggle, inspect, markRead })
+  useLayoutEffect(() => { actions.current = { pick, toggle, inspect, markRead } })
   const filter = (value: Outcome) => {
-    hold(false)
     move({ ...position, selected: null, folded: empty, outcome: value })
   }
   const jump = (id:string, resume = false) => {
     if (!id) return
+    markRead(id)
     const next = new Set(folded)
     pathTo(roots,id).forEach(p => next.delete(p.id))
-    if (resume) { hold(false); acknowledge(revision) }
-    else pause()
+    tracking.current = resume ? 'following' : 'reading'
     move({ ...position, folded: next, selected: null })
     requestAnimationFrame(() => scroll(id, true))
   }
-  // Following the latest *technical* change is separate from live reading.
-  // Selecting a route, scrolling away, or copying a passage holds the view.
+  // Locate once on open. Only the last stage button opts into following
+  // new branches; changes in the height of a result never recenter the tree.
   useLayoutEffect(() => {
     if (pane.current) pane.current.scrollTop = 0
-    hold(false)
+    tracking.current = position.selected ? 'reading' : 'opening'
   }, [term, outcome, position.auto, position.raw])
   useLayoutEffect(() => {
-    if (!stamp || position.selected || held || browsing || !pane.current) return
-    const follow = () => {
-      if (!window.getSelection()?.toString() && !document.querySelector('dialog[open]')) scroll(stamp,true)
-    }
-    follow()
-    const observer = new ResizeObserver(follow)
-    observer.observe(pane.current)
-    if (surface.current) observer.observe(surface.current)
-    return () => observer.disconnect()
-  }, [stamp, browsing, position.selected, held, position.auto, position.raw])
+    if (!stamp || position.selected || tracking.current === 'reading' || browsing) return
+    if (window.getSelection()?.toString() || document.querySelector('dialog[open]')) return
+    scroll(stamp, tracking.current === 'opening')
+    if (!opening && tracking.current === 'opening') pause()
+  }, [stamp, browsing, position.auto, position.raw, opening])
   useLayoutEffect(() => {
     if (!position.selected || selected?.id !== position.selected) return
     const aside = surface.current?.querySelector<HTMLElement>('.route-detail')
@@ -482,13 +530,13 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
   const pending = !browsing && !notes.length && !map.count && (map.missing.find(m => m.current) || map.missing.at(-1))
   const noted = new Set(notes.map(r=>r.id))
   const otherRequests = map.missing.filter(q => !q.group && !noted.has('goal/'+q.id)).length
-  const fresh = held && !!stamp && revision !== seen
-  const locate = () => {
-    if (!latest) return
-    acknowledge(revision)
-    if (selected === latest) scroll(latest.id,true)
-    else pick(latest.id)
+  const unseen = matches.filter(n => unread.has(n.id))
+  const fresh = !!latest && unread.has(latest.id)
+  const reveal = (node: RouteNode) => {
+    pick(node.id)
+    if (selected === node) requestAnimationFrame(() => scroll(node.id,true))
   }
+  const locate = () => { if (latest) reveal(latest) }
   return <div className="route-explorer">
     <div className="route-pane">
       <div className="route-overview">
@@ -502,10 +550,12 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
           </label>
           {!term && (reviewAvailable ? <button className="route-auto" aria-label={position.auto ? '合并本地复盘' : '仅自动归纳'}
             title={position.auto ? '合并本地复盘' : '不使用本地复盘，查看自动归纳的路线'}
-            onClick={() => { hold(false); move({ ...position, auto: !position.auto, selected: undefined, folded: empty, outcome: 'all' }) }}>
+            onClick={() => move({ ...position, auto: !position.auto, selected: undefined, folded: empty, outcome: 'all' })}>
             {position.auto ? '仅自动归纳' : '本地复盘'}<span>{position.auto ? ' · 合并复盘' : ' ' + map.reviewed + ' · 自动归纳 ' + (map.count - map.reviewed)}</span>
           </button> : <span>{map.roots.length} 个主题</span>)}
         </div>
+        {!!unseen.length && <button className="route-unread" aria-label={'查看未读路线，剩余 ' + unseen.length + ' 条'}
+          title={'查看未读：' + unseen[0].title} onClick={() => reveal(unseen[0])}>未读 {unseen.length}</button>}
         {stages.length > 0 && <div className="stage-nav" role="group" aria-label="最近探索路径">
           <span>最近路径</span>
           {stages.map((s,i) => <button key={s.id} aria-label={'定位阶段 ' + (i+1) + '：' + s.method}
@@ -531,9 +581,7 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
           {collapsed ? <ChevronsUpDown size={16}/> : <ChevronsDownUp size={16}/>}<span>{collapsed ? '展开全部' : '收起全部'}</span>
         </button>}
       </div>
-      <div className="branch-scroll" ref={pane} onWheel={pause} onTouchMove={pause}
-        onPointerDown={e => { if (e.target === e.currentTarget) pause() }}
-        onKeyDown={e => { if (['PageUp','PageDown','Home','End','ArrowDown','ArrowUp'].includes(e.key)) pause() }}>
+      <RouteViewport pane={pane} map={map} pause={pause}>
         {roots.length || pending ? <div className="route-surface" ref={surface}>
           <Connections nodes={roots} folded={folded} selected={selected?.id}/>
           <header className="route-heading">
@@ -549,7 +597,7 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
             </div>
           </header>
           <ul>{roots.map(n => <TopicBranch key={n.id} root={n} folded={folded} stages={stages} ages={ages}
-            summaries={summaries} outcome={outcome} term={term} actions={actions}
+            summaries={summaries} outcome={outcome} term={term} actions={actions} unread={unread}
             path={path[0] === n ? path : undefined} detail={path[0] === n ? detail : undefined}/>)}
             {pending && <li className="route-wait"><button data-branch={'wait/' + pending.id} onClick={conversation}>
               {brief(pending.title, 42)}</button><span>还没有可识别的技术路线</span>
@@ -564,7 +612,7 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
           {!!otherRequests && <button onClick={conversation}>在对话树查看其余 {otherRequests} 个请求<ChevronRight size={14}/></button>}
           {latest && <button onClick={locate} aria-label="定位进展分支">查看最新依据<ArrowUpRight size={13}/></button>}
         </div>}
-      </div>
+      </RouteViewport>
     </div>
   </div>
 }

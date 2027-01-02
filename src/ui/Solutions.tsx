@@ -13,9 +13,9 @@ import { laterChoice, notesOnly, relatedOutcome, streamOf, topicReadings, type R
 import { Findings, ReadingLines } from './TopicReading.tsx'
 import { Blank } from './shared.tsx'
 import type { RouteMap } from '../core/routeMap.ts'
-import { RouteTree, type RoutePosition } from './RouteTree.tsx'
+import { RouteTree, type ReadingStatus, type RoutePosition } from './RouteTree.tsx'
 
-interface Props extends RouteProps {
+interface Props extends RouteProps, ReadingStatus {
   tree?: SolutionTree
   tasks: SolutionTree[]
   latestTask?: SolutionTree
@@ -61,9 +61,10 @@ function Finding({ node }: { node: Solution }) {
   </>
 }
 
-function MapView({ tree, selected, select, folded, fold, inspect, matches }: {
+function MapView({ tree, selected, select, folded, fold, inspect, matches, unread }: {
   tree: SolutionTree; selected: Solution; select: (id: string) => void
   folded: Set<string>; fold: (id: string) => void; inspect: Inspect; matches?: Set<string>
+  unread: ReadingStatus['unread']
 }) {
   const { ref, size:outer } = useBounds()
   const size = useMemo(()=>({width:outer.width,height:Math.max(1,outer.height-48)}),[outer])
@@ -107,9 +108,10 @@ function MapView({ tree, selected, select, folded, fold, inspect, matches }: {
               ? keyResult : s.why || keyResult || context?.proof || (!showFindings ? s.decision : undefined) ||
                 (s.origin.text !== s.title && s.origin.text !== s.decision?.text ? s.origin : undefined)
             const faded = matches && !matches.has(s.id)
-            return <div key={b.id} className={`map-pos solution-node ${solutionColor(s)}${active ? ' inspected' : ''}${faded ? ' faded' : ''}`} style={style}>
+            const fresh = !finding && unread.has(s.id)
+            return <div key={b.id} data-unread={fresh || undefined} className={`map-pos solution-node ${solutionColor(s)}${active ? ' inspected' : ''}${faded ? ' faded' : ''}`} style={style}>
               <button data-movable={b.id} className={finding ? 'finding-node' : 'method-node'}
-                aria-label={label} aria-pressed={active} title={[s.title, reason?.proof.text, resultLine(s)?.proof.text, s.decision?.text].filter(Boolean).join('\n')}
+                aria-label={label} aria-description={fresh ? '未读' : undefined} aria-pressed={active} title={[s.title, reason?.proof.text, resultLine(s)?.proof.text, s.decision?.text].filter(Boolean).join('\n')}
                 onClick={() => select(s.id)}>
                 {finding ? <Finding node={s} /> : <>
                   <span className="method-state"><span className="method-code">{v.code}</span><Status node={s}/></span>
@@ -195,7 +197,7 @@ function Inspector({ tree, node, inspect, select, minimized, minimize, reading }
   </aside>
 }
 
-function ActiveTree({ tree, method, selectMethod, inspect, term, clearSearch }: {
+function ActiveTree({ tree, method, selectMethod, inspect, term, clearSearch, unread, markRead }: ReadingStatus & {
   tree: SolutionTree; method?: string; selectMethod: Props['selectMethod']; inspect: Inspect; term: string
   clearSearch: () => void
 }) {
@@ -207,6 +209,7 @@ function ActiveTree({ tree, method, selectMethod, inspect, term, clearSearch }: 
   const selected = tree.routes.find(s => s.id === method && (!matches || matches.has(s.id))) ||
     tree.routes.find(s => matches?.has(s.id)) || tree.focus!
   const select = (id: string) => {
+    markRead(id)
     if (matches && !matches.has(id)) clearSearch()
     let parent = tree.routes.find(s => s.id === id)?.parent
     const set = new Set(folded)
@@ -244,13 +247,13 @@ function ActiveTree({ tree, method, selectMethod, inspect, term, clearSearch }: 
       {expanded && <ReadingLines reading={reading} method={select} inspect={inspect}/>}
     </div>}
     <div className="solution-main">
-      <MapView tree={tree} folded={term ? new Set() : folded} fold={toggle} selected={selected} select={select} inspect={inspect} matches={matches}/>
+      <MapView tree={tree} folded={term ? new Set() : folded} fold={toggle} selected={selected} select={select} inspect={inspect} matches={matches} unread={unread}/>
       <Inspector tree={tree} node={selected} reading={reading} select={select} inspect={inspect} minimized={minimized} minimize={() => minimize(!minimized)} />
     </div>
   </>
 }
 
-export function Solutions({ tree, tasks, latestTask, canMerge, conversation, routeMap, position, move, reviewError, reviewAvailable, method, selectMethod, book, inspect, select, complete, reset, following, toggle, queryOpen, closeSearch }: Props) {
+export function Solutions({ tree, tasks, latestTask, canMerge, conversation, routeMap, position, move, reviewError, reviewAvailable, method, selectMethod, book, inspect, select, complete, reset, following, toggle, queryOpen, closeSearch, unread, markRead }: Props) {
   const { map, error, pending, skipped, progress, retry, scope } = book
   const notes = useMemo(()=>map && !routeMap && !tree ? notesOnly(topicReadings(map,[]),map.goals.map(g=>g.id)) : [],[map,routeMap,tree])
   const [query, search] = useState('')
@@ -276,7 +279,7 @@ export function Solutions({ tree, tasks, latestTask, canMerge, conversation, rou
           select(e.target.value === latestTask?.task.id ? undefined : e.target.value)
           clearSearch()
         }}>
-          {tasks.map(({task:g},i) => <option key={g.id} value={g.id}>{i + 1}. {g.side && '侧聊 · '}{brief(g.title, 54)}</option>)}
+          {tasks.map(({task:g,routes},i) => <option key={g.id} value={g.id}>{i + 1}. {routes.some(r => unread.has(r.id)) && '未读 · '}{g.side && '侧聊 · '}{brief(g.title, 54)}</option>)}
         </select>
       </label>}
       {canMerge && <button className="route-ai" aria-label="AI 合并同类路线" aria-pressed={!position.raw}
@@ -301,8 +304,9 @@ export function Solutions({ tree, tasks, latestTask, canMerge, conversation, rou
     {!!skipped && <div className="route-warning"><CircleAlert size={15}/>{skipped} 条无效或超长记录未纳入。</div>}
     {routeMap && reviewError && <div className="route-warning"><CircleAlert size={15}/>{reviewError}</div>}
     {routeMap ? ((!pending || routeMap.count > 0) && <RouteTree map={routeMap} position={position} move={move} term={term} inspect={inspect} reviewAvailable={reviewAvailable}
-      clearSearch={clearSearch} single={(id, methodId) => switchMode(false, id, methodId)} conversation={conversation} />) :
-      tree?.routes.length ? <ActiveTree key={tree.task.id} tree={tree} method={method} selectMethod={selectMethod} inspect={inspect} term={term} clearSearch={clearSearch}/> :
+      opening={pending || !book.sides.ready || !!book.sides.pending}
+      clearSearch={clearSearch} single={(id, methodId) => switchMode(false, id, methodId)} conversation={conversation} unread={unread} markRead={markRead} />) :
+      tree?.routes.length ? <ActiveTree key={tree.task.id} tree={tree} method={method} selectMethod={selectMethod} inspect={inspect} term={term} clearSearch={clearSearch} unread={unread} markRead={markRead}/> :
       !pending && (notes.length ? <Findings notes={notes} conversation={conversation} inspect={inspect}/> :
         <Blank icon={GitFork} title={map?.current ? '还没有可识别的技术路线' : '暂无任务记录'}
         hint="这段记录还没有说明具体做法。可以先查看对话原文或执行树。">

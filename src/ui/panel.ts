@@ -1,5 +1,5 @@
 import { App } from '@modelcontextprotocol/ext-apps'
-import { BUILD_KEY, PACKET_KEY, READ_TOOL, type PanelPacket, type PanelRequest, type TopicRequest } from '../core/panel.ts'
+import { BUILD_KEY, PACKET_KEY, READ_TOOL, READING_KEY, READING_TOOL, type PanelPacket, type PanelRequest, type TopicRequest } from '../core/panel.ts'
 import type { Response as AtlasResponse } from '../core/types.ts'
 import { decodeBase64 } from './base64.ts'
 
@@ -7,7 +7,7 @@ declare const ATLAS_VERSION: string
 
 import { UPDATE_KEY, UPDATE_TOOL, type UpdateRequest, type UpdateStatus, type PagePart } from '../core/updates.ts'
 
-declare global { interface Window { atlasConnection?: Promise<App> } }
+declare global { interface Window { atlasConnection?: Promise<App>; atlasReadingStore?: boolean } }
 export function connect() {
   if (!window.atlasConnection) {
     const app = new App({ name: 'AgentAtlas', version: ATLAS_VERSION }, {}, { autoResize: false, webMcpBridge: false })
@@ -42,7 +42,17 @@ async function call(app: App, request: PanelRequest | TopicRequest) {
   }
   if (!packet) throw new Error('未收到面板数据，请检查 Codex 中的 agentatlas 服务是否已启用。')
   if ('error' in packet) throw new Error(packet.error)
+  if (request.method === 'segment' && result._meta?.[READING_KEY] !== undefined) {
+    window.atlasReadingStore = true
+    window.atlasPrefs!.set('routeReads:' + request.id, JSON.stringify(result._meta[READING_KEY]))
+  }
   return packet
+}
+
+export async function saveReading(id?:string, value?:unknown) {
+  const request = id ? { action:'save', id, value } : { action:'clear' }
+  const result = await (await connect()).callServerTool({ name:READING_TOOL, arguments:{ request } })
+  if (result.isError) throw Error('未能保存阅读位置。')
 }
 
 export async function readRows(indices: number[]) {

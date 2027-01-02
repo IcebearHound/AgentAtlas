@@ -59,7 +59,7 @@ export function Preferences({ close, settings, change, connected, trace, count, 
   useEffect(() => { if (panel) void run({ action: 'status' }) }, [])
   if (section === 'confirm') return <ConfirmRemoval title="清除本地标注并重置偏好？" action="确认清除"
     cancel={() => expand('data')} confirm={() => { clearMemory(); reset(); close() }}>
-    将重置偏好，并清除这里所有项目的自评、笔记、术语和关系标注。此操作无法撤销。会话和复盘文件会保留。
+    将重置偏好，并清除这里所有项目的路线已读记录、自评、笔记、术语和关系标注。此操作无法撤销。会话和复盘文件会保留。
   </ConfirmRemoval>
   const status = busy || (installed ? '安装完成，请按 VS Code 提示重载窗口。' :
     state.error ? (pending ? 'v' + pending + ' · ' : '') + state.error :

@@ -11,7 +11,7 @@ import { unzipSync } from 'fflate'
 import { browserChannel } from './browser.ts'
 import { cmd, encode, message, row, trace } from '../tests/fixtures.ts'
 import { UPDATE_TOOL, UPDATE_KEY } from '../src/core/updates.ts'
-import { PANEL_TOOL, PANEL_URI, panelUri, READ_TOOL, PACKET_KEY, BUILD_KEY } from '../src/core/panel.ts'
+import { PANEL_TOOL, PANEL_URI, panelUri, READ_TOOL, READING_TOOL, PACKET_KEY, BUILD_KEY } from '../src/core/panel.ts'
 
 // A real local Codex app-server with an empty profile. No account, chat messages,
 // user history, hooks, or inference requests are needed to exercise an entrypoint.
@@ -86,6 +86,8 @@ try {
   assert.deepEqual(tool._meta['openai/ui'].entrypoints, [{type:'thread'}])
   assert.deepEqual(tool._meta.ui.entrypoints, [{type:'thread'}])
   assert.deepEqual(service.tools[READ_TOOL]._meta.ui.visibility, ['app'])
+  assert.deepEqual(service.tools[READING_TOOL]._meta.ui.visibility, ['app'])
+  assert.equal(service.tools[READING_TOOL].annotations.readOnlyHint, false)
   assert.equal(service.serverInfo.version, version)
   const call = (tool,args) => rpc('mcpServer/tool/call', {...selector,tool,arguments:args})
   assert.deepEqual(service.tools[UPDATE_TOOL]._meta.ui.visibility, ['app'])
@@ -164,8 +166,14 @@ try {
   // Emulate an older UI still open after an upgrade, then the refreshed
   // version. The actual server's build marker is checked by read() above.
   let updatedBuild = '99.0.0'
+  const readingWrites = []
   await page.exposeFunction('panelRead',async (tool,args) => {
     if (tool === UPDATE_TOOL) return call(tool,args)
+    if (tool === READING_TOOL) {
+      const result = await call(tool,args)
+      readingWrites.push(result.isError ? 'error' : args.request.action)
+      return result
+    }
     assert.equal(tool, READ_TOOL)
     const result = await read(args.request)
     if (args.request.method === 'topicRows') {
@@ -237,9 +245,23 @@ try {
     await appendFile(current, encode(events.slice(1,5)))
     await expect(p.locator('.route-wait')).toContainText('修复缓存可见性',{timeout:8000})
     await expect(p.locator('.branch-option')).toHaveCount(0)
+    const pane = await p.locator('.branch-scroll').elementHandle()
     await appendFile(current, encode(events.slice(5)))
     await expect(action('路线树')).toHaveAttribute('aria-current','page')
     await expect(p.locator('.branch-option strong')).toHaveText(['ttl：30 → 60','快照隔离缓存'],{timeout:10000})
+    assert.ok(await pane.evaluate(el=>el.isConnected))
+    await expect(p.locator('.route-unread')).toHaveText('未读 2')
+    await p.locator('.branch-option').first().click()
+    await expect(p.locator('.route-unread')).toHaveText('未读 1')
+    // Recreate the opaque frame: neither localStorage nor the old JS heap
+    // can carry the read position into the new panel.
+    const file = join(home,'agentatlas','route-reads.json')
+    await expect.poll(()=>readingWrites,{timeout:15000}).toEqual(['save','save'])
+    assert.equal(Object.keys(JSON.parse(await readFile(file,'utf8'))[matched.preferred].opened).length,1)
+    assert.doesNotMatch(await readFile(file,'utf8'),/缓存|ttl|npm test/)
+    await page.evaluate(()=>{ const frame=document.querySelector('iframe'); frame.srcdoc=frame.srcdoc })
+    await expect(p.locator('.route-unread')).toHaveText('未读 1',{timeout:15000})
+    await expect(p.locator('.route-knot[data-unread] .branch-option strong')).toHaveText(['快照隔离缓存'])
     assert.ok(rowBytes > 0 && rowBytes < 64*1024)
     await expect(p.locator('body')).not.toContainText('主题模型读取失败')
     console.log('PASS: panel HTML %d bytes; first matching trace requested %d bytes of base64 rows.',size,rowBytes)
@@ -408,6 +430,7 @@ try {
   // The inspected first problem remains selected over an evidence round-trip.
   await expect(p.locator('.solution-root')).toContainText('修复缓存可见性')
   await action('最新任务').click()
+  const board = await p.locator('.solution-board').elementHandle()
   await appendFile(current,encode([
     message(5100,'让协作文档在 300 ms 内收到更新','user'),
     message(5101,'先试短轮询，因为可以复用现有接口。'),
@@ -420,6 +443,7 @@ try {
     message(5108,'实测 P95 为 180 ms，重连后零丢失。最终采用带断线续传的服务端推送，因为延迟达标且没有漏消息。'),
   ]))
   await expect(p.locator('.task-menu option')).toHaveCount(5,{timeout:15000})
+  assert.ok(await board.evaluate(el=>el.isConnected))
   await expect(p.locator('.solution-winner')).toContainText('服务端推送 → 增加断线续传')
   await expect(p.locator('.method-node strong')).toHaveText(['短轮询','WebSocket','服务端推送','增加断线续传'])
   await expect(p.locator('.solution-root')).toHaveCount(1)
@@ -466,6 +490,11 @@ try {
   assert.deepEqual(errors,[])
   assert.deepEqual(network,[])
   console.log('PASS: isolated frame, host themes, project matrix, return, review, knowledge, compressed updates and report fallback.')
+  const invalid = await call(READING_TOOL,{ request:{action:'save',id:'../../config.toml',value:{through:{},opened:{}}} })
+  assert.ok(invalid.isError)
+  const cleared = await call(READING_TOOL,{request:{action:'clear'}})
+  assert.ok(!cleared.isError)
+  assert.deepEqual(JSON.parse(await readFile(join(home,'agentatlas','route-reads.json'),'utf8')), {})
   run(['--remove'])
   assert.doesNotMatch(await readFile(join(home,'config.toml'),'utf8'), /mcp_servers\.agentatlas/)
   assert.ok((await readFile(current,'utf8')).includes('npm run check'))

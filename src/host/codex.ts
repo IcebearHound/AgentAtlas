@@ -7,10 +7,11 @@ import { join, dirname } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { UPDATE_KEY, UPDATE_TOOL, stable } from '../core/updates.ts'
 import { Updater, installedVersion, hotInstall } from './updates.ts'
-import { BUILD_KEY, PACKET_KEY, PANEL_TOOL, PANEL_URI, panelUri, READ_TOOL, ROW_LIMIT } from '../core/panel.ts'
+import { BUILD_KEY, PACKET_KEY, PANEL_TOOL, PANEL_URI, panelUri, READ_TOOL, READING_KEY, READING_TOOL, ROW_LIMIT } from '../core/panel.ts'
 import { ROW_BYTES } from '../core/topicEncoder.ts'
 import { PROJECT_LIMIT } from '../core/types.ts'
 import { PanelReader } from './panel.ts'
+import { readingRequest, RouteReadStore } from './routeReads.ts'
 
 declare const ATLAS_VERSION: string
 declare const PANEL_HTML: string
@@ -72,6 +73,7 @@ const resourceMeta = {
 if (require.main === module) serveStdio(() => {
   const server = new McpServer({ name: 'agentatlas', title: 'AgentAtlas', version: ATLAS_VERSION, icons })
   let active = codexPanel(true)
+  const reading = new RouteReadStore()
   let installed = ATLAS_VERSION, checked = 0
   const updates = new Updater('codex', ATLAS_VERSION, hotInstall(__filename, 'codex', () => active,
     async (bundle: { codexPanel: typeof codexPanel }) => {
@@ -104,6 +106,16 @@ if (require.main === module) serveStdio(() => {
       'openai/ui': { entrypoints },
     },
   }, () => ({ content: [] }))
+  server.registerTool(READING_TOOL, {
+    title: '路线阅读位置', description: '仅供面板在本机保存或清除路线已读位置。',
+    annotations: { readOnlyHint: false, openWorldHint: false, destructiveHint: true, idempotentHint: true },
+    inputSchema: z.strictObject({ request:readingRequest }), _meta: { ui: { visibility: ['app'] } },
+  }, async ({ request }) => {
+    try {
+      await reading.update(request)
+      return { content: [] }
+    } catch { return { content: [], isError: true } }
+  })
   server.registerTool(READ_TOOL, {
     title: '读取探索记录', description: '仅供 AgentAtlas 面板读取本机 Codex 记录。',
     inputSchema: read, annotations, _meta: { ui: { visibility: ['app'] } },
@@ -116,7 +128,9 @@ if (require.main === module) serveStdio(() => {
         checked = Date.now()
         installed = await installedVersion(__filename, 'codex').catch(() => active.version)
       }
-      return { content: [], _meta: { [PACKET_KEY]: packet, [BUILD_KEY]: installed } }
+      const opening = request.method === 'segment' && !request.version && request.start == null && request.end == null
+      const reads = opening ? await reading.get(request.id).catch(() => undefined) : undefined
+      return { content: [], _meta: { [PACKET_KEY]: packet, [BUILD_KEY]: installed, [READING_KEY]: reads } }
     } catch (e) {
       const error = e instanceof Error && !('code' in e) ? e.message : '本机记录读取失败，请刷新会话列表。'
       return { content: [], isError: true, _meta: { [PACKET_KEY]: { error } } }

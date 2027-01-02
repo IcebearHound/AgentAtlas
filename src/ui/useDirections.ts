@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { combinedDirections } from '../core/directions.ts'
 import { useSideChats } from './useSideChats.ts'
 import { indexDirections, type DirectionFact, type DirectionPage } from '../core/directionFacts.ts'
@@ -12,6 +12,17 @@ interface Archive {
   error?: string
 }
 const noFacts: DirectionFact[] = []
+
+// Token usage, snapshots and partial writes can advance the file without
+// changing a single public fact. Compare only the compact index, newest
+// first; a normal append exits at the length check.
+function sameFacts(a: DirectionFact[], b: DirectionFact[]) {
+  if (a.length !== b.length) return false
+  for (let i = a.length - 1; i >= 0; i--) {
+    if (a[i] !== b[i] && (a[i].id !== b[i].id || JSON.stringify(a[i]) !== JSON.stringify(b[i]))) return false
+  }
+  return true
+}
 
 // Index only the prefix missing from the detailed window. Never fetch future
 // events in replay, and do not rebuild the prefix on every live append.
@@ -77,8 +88,15 @@ export function useDirections(source: Source, visible: Entry[], enabled: boolean
     })
     return first < 0 ? noFacts : facts.slice(first)
   }, [visible, enabled, sides.onlySide, pending])
-  const map = useMemo(() => enabled ? combinedDirections([...older, ...tail],
-    session.title, sides.streams, sides.onlySide) : null, [enabled, older, tail, session.title, sides.streams, sides.onlySide])
+  const last = useRef(noFacts)
+  const live = enabled && source.live && !replaying && !sides.onlySide
+  const main = useMemo(() => {
+    const facts = [...older, ...tail]
+    return live && !pending && sameFacts(last.current, facts) ? last.current : facts
+  }, [live, pending, older, tail])
+  useLayoutEffect(() => { last.current = live && !pending ? main : noFacts }, [live, pending, main])
+  const map = useMemo(() => enabled ? combinedDirections(main,
+    session.title, sides.streams, sides.onlySide) : null, [enabled, main, session.title, sides.streams, sides.onlySide])
   const scope = sides.missing ? '所选侧聊不可用' : pending ? '还原全程 ' + progress + '%' : error ? '仅当前片段' : replaying ? '截至回放位置' :
     source.browsing ? '截至历史片段' : skipped ? '全程 · 部分记录已略过' : !sides.onlySide && warnings.partial ? '等待末行写入' :
       sides.onlySide ? '侧聊 · ' + (sides.streams[0]?.title || '等待读取') :

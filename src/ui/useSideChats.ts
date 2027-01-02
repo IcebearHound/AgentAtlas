@@ -52,7 +52,9 @@ export function useSideChats(source: Source, active: boolean) {
         // Keep other streams cached but never project them into this scope.
         const loaded = previous.loaded.filter(v => sessions.some(s => s.id === v.session.id) &&
           !targets.some(s => s.id === v.session.id))
-        if (targets.length) update({ root:id, sessions, loaded:[...loaded, ...before], pending:true })
+        // Refresh an existing scope in one commit. Publishing the old pages
+        // as "syncing" first would reflow the banner and infer the tree twice.
+        if (targets.length && !background) update({ root:id, sessions, loaded:[...loaded, ...before], pending:true })
         let failed = 0
         for (const s of targets) {
           if (stopped) return
@@ -104,6 +106,6 @@ export function useSideChats(source: Source, active: boolean) {
   }, [snap.loaded, snap.sessions, scope])
   // Do not silently widen a selected side-only scope when a file is removed,
   // archived or becomes ambiguous during a refresh.
-  return { sessions:snap.sessions, error:snap.error, pending:snap.pending, streams, scope, filter, onlySide, missing,
+  return { sessions:snap.sessions, ready: !enabled || snap.root === id, error:snap.error, pending:snap.pending, streams, scope, filter, onlySide, missing,
     change:(value:string) => choose({root:id,value}), retry:() => again(n => n+1) }
 }

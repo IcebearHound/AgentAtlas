@@ -66,6 +66,8 @@ export interface Segment {
   session: Session
   start: number
   end: number
+  /** Start of the incomplete final record, if any. */
+  partialFrom?: number
   entries: Entry[]
   review?: RouteReview
   reviewError?: string

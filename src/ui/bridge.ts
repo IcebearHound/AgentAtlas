@@ -136,7 +136,10 @@ export function recall<T>(key: string, fallback: T): T {
 export function remember(key: string, value: unknown) {
   try {
     const json = JSON.stringify(value)
-    if (api) {
+    if (ATLAS_PANEL && window.atlasReadingStore && key.startsWith('routeReads:')) {
+      prefs.set(key, json)
+      if (value) void import('./panel.ts').then(p => p.saveReading(key.slice('routeReads:'.length), value)).catch(storageError)
+    } else if (api) {
       prefs.set(key, json)
       void host({ method: 'preferences/write', key, value: json }).catch(storageError)
     } else {
@@ -150,6 +153,8 @@ export function remember(key: string, value: unknown) {
 }
 export function clearMemory() {
   prefs.clear()
+  if (ATLAS_PANEL && window.atlasReadingStore)
+    void import('./panel.ts').then(p => p.saveReading()).catch(storageError)
   if (api) {
     void host({ method: 'preferences/clear' }).catch(storageError)
   } else {

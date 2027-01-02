@@ -13,6 +13,7 @@ import { SideEvidence, SideScope } from './SideChats.tsx'
 import { Directions, RouteExport, type RouteProps } from './Directions.tsx'
 import { useProjection } from './useProjection.ts'
 import type { RoutePosition } from './RouteTree.tsx'
+import { unreadRoutes, type RouteReads } from '../core/routeReads.ts'
 import { Solutions } from './Solutions.tsx'
 import type { Reference } from '../core/directionFacts.ts'
 import { GitFork, ListTree } from 'lucide-react'
@@ -148,6 +149,7 @@ export function App({ recover }: { recover: boolean }) {
   const updates = useUpdates(settings, source.resume)
   const [edits, correct] = useSaved<LinkEdits>('edits:' + session.id, {}, storageError)
   const [notes, saveNotes] = useSaved<Notes>('notes:' + session.id, {}, storageError)
+  const [reads, saveReads] = useSaved<RouteReads | null>('routeReads:' + session.id, null, storageError)
   const [savedMarks, saveMarks] = useSaved<Marks>('marks', {}, storageError)
   const [sample, saveSample] = useSaved<Marks>('sampleMarks', demoMarks, storageError)
   const [vocabulary, saveTerms] = useSaved<Record<string, ProjectTerm[]>>('terms', {}, storageError)
@@ -177,10 +179,37 @@ export function App({ recover }: { recover: boolean }) {
   const annotation = reviewReady && !place.auto ? source.segment.review : undefined
   const all = place.all ?? !demo
   const grouping = place.raw ? undefined : source.topicModel
-  const { projection, pending: groupingPending, failed: groupingFailed } = useProjection(book.map, session.title, annotation, grouping,
+  const reviewAvailable = reviewReady && !!source.segment.review
+  const reviewError = reviewReady ? source.segment.reviewError : undefined
+  const liveRoutes = routes && !summary && source.live && !player.replaying && project == null
+  const { projection, retained, pending: groupingPending, failed: groupingFailed } = useProjection(book.map, session.title, annotation, grouping,
     goalKnowledge ? 'knowledge' : routes && !summary ? all ? 'routeMap' : 'tasks' : undefined,
-    source.live && !player.replaying ? overviewKey : undefined)
+    liveRoutes ? {
+      key: [overviewKey, all, !!place.auto, !!place.raw].join('/'),
+      pending: book.pending, scope: book.scope, skipped: book.skipped, reviewAvailable, reviewError,
+    } : undefined)
   const routeMap = routes && !summary && all ? projection?.routeMap : undefined
+  const activeMap = liveRoutes ? routeMap ?? projection?.automatic : undefined
+  // Capture byte boundaries, not the possibly incomplete first projection.
+  // Loading older pages or switching grouping must not create unread routes.
+  const openingSize = useRef<{ id:string; size:number } | undefined>(undefined)
+  useEffect(() => {
+    if (!liveRoutes || reads && reads.through[session.id] <= session.size) {
+      openingSize.current = undefined
+      return
+    }
+    if (openingSize.current?.id !== session.id)
+      openingSize.current = { id:session.id, size:source.segment.partialFrom ?? session.size }
+    if (!book.sides.ready) return
+    const through = Object.fromEntries(book.sides.sessions.map(s => [s.id, s.size]))
+    through[session.id] = Math.min(openingSize.current.size, session.size)
+    saveReads({ through, opened: {} })
+  }, [liveRoutes, session, book.sides.ready, book.sides.sessions, reads])
+  const unread = useMemo(() => activeMap && reads ? unreadRoutes(activeMap, reads) : new Map<string,number>(), [activeMap, reads])
+  const markRead = (id: string) => {
+    const offset = unread.get(id)
+    if (offset != null && reads) saveReads({ ...reads, opened: { ...reads.opened, [id]:offset } })
+  }
   const knowledge = goalKnowledge ? projection?.knowledge : undefined
   // Base ownership on the unfiltered topic. A search result or a shared
   // facet in another thread must not move a personal rating between files.
@@ -633,11 +662,12 @@ export function App({ recover }: { recover: boolean }) {
           </div>}
         </Blank> : groupingPending && !projection ? <div className="topic-loading" role="status"><LoaderCircle className="spin" />正在整理技术路线…</div>
           : hasEvents && routes ? summary ? <Directions key={overviewKey} {...routeProps} /> :
-          <Solutions key={overviewKey} {...routeProps} tree={solutions} method={method} selectMethod={selectMethod}
+          <Solutions key={overviewKey} {...routeProps} book={retained ? { ...book, ...retained } : book}
+            tree={solutions} method={method} selectMethod={selectMethod} unread={unread} markRead={markRead}
             tasks={tasks} latestTask={latestTask} canMerge={!!source.topicModel && !groupingFailed} conversation={() => changeView('messages')}
             routeMap={routeMap} position={place} move={next => move({ ...next, session: session.id })}
-            reviewAvailable={reviewReady && !!source.segment.review}
-            reviewError={reviewReady ? source.segment.reviewError : undefined} /> : hasEvents ? <>
+            reviewAvailable={retained?.reviewAvailable ?? reviewAvailable}
+            reviewError={retained ? retained.reviewError : reviewError} /> : hasEvents ? <>
           {goalCanvas ? <ExecutionView book={book} position={execution} move={locateStage} reveal={reveal} open={inspecting}
             inspect={inspect} mini={settings.mini} wide={wide} expand={expand} reset={fullRoute} /> : view === 'tree' && <>
             <Tree key={identity} nodes={nodes} focus={node?.id} select={goNode} relation={link} filter={filter} minimap={settings.mini} compare={pin} wide={wide} expand={expand} />
@@ -689,7 +719,7 @@ export function App({ recover }: { recover: boolean }) {
     {modal === 'guide' && <Guide close={close} sample={() => open(sampleTrace.session)}/>}
     {(modal === 'settings' || modal === 'updates') && <Preferences settings={settings} guide={() => openModal('guide')} updates={updates} showUpdates={modal === 'updates'} change={updateSettings} close={close} connected={source.catalog.connected}
       trace={source.catalog.sessions[0]?.source === 'trace'} count={source.catalog.sessions.length}
-      reset={() => { setSettings(defaultSettings); correct({}); saveNotes({}); saveMarks({}); saveChecks({}); saveTerms({}); saveSample(demoMarks); source.follow(true); notify('已清除本地标注与偏好') }} />}
+      reset={() => { setSettings(defaultSettings); correct({}); saveNotes({}); saveReads(null); saveMarks({}); saveChecks({}); saveTerms({}); saveSample(demoMarks); source.follow(true); notify('已清除本地标注与偏好') }} />}
     {modal === 'note' && node && <NoteEditor node={node} close={close} save={value => {
       const next = { ...notes }
       if (value) next[node.id] = value

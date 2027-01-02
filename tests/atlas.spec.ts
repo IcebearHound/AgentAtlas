@@ -1053,16 +1053,19 @@ test('new attached chats appear live, retain their own evidence and follow the s
     await expect(scope.locator('option')).toHaveCount(3,{timeout:12000})
     await expect(options).toHaveText(['令牌续期','短期凭证'])
     await expect(page.locator('.stage-branch.latest')).toContainText('侧聊 · 实验 attached')
+    await expect(page.locator('.route-knot[data-unread] strong')).toHaveText(['短期凭证'])
     await action(page,'本地监听').click()
     await appendFile(files[1],encode([message(9,'实测 83 ms。现在可以正常登录。')]))
     await scope.selectOption('main')
     await expect(options).toHaveText(['令牌续期'])
+    await expect(page.locator('.route-unread')).toHaveCount(0)
     await scope.selectOption('all')
     await expect(options).toHaveText(['令牌续期','短期凭证'])
     await expect(page.locator('.route-surface')).not.toContainText('83 ms')
     await action(page,'暂停监听').click()
     await expect(page.locator('.stage-branch.latest')).toContainText('83 ms',{timeout:12000})
     await options.last().click()
+    await expect(page.locator('.route-unread')).toHaveCount(0)
     const detail = page.locator('.route-detail')
     await expect(detail).toContainText('实验 attached')
     await expect(detail).not.toContainText('220 ms')
@@ -1176,8 +1179,99 @@ test('a slow history index shows recent anchored tasks without guessing the miss
     await expect(page.locator('.route-progress')).toHaveCount(0)
     await expect(options).toHaveText(['断点续传','并行分块','倒排索引'])
     await expect(page.locator('.route-detail')).toContainText('81 ms')
+    await expect(page.locator('.route-unread')).toHaveCount(0)
     await expect(action(page,'导出')).toBeEnabled()
   } finally { finish(); await rm(file,{force:true}) }
+})
+
+test('live window rollover keeps the complete tree mounted and pins the open detail through backfill',async({page})=>{
+  const file = join(home,'sessions','rollout-rollover.jsonl')
+  const filler = Array.from({length:4900},()=>({type:'world_state',payload:{}}))
+  const methods = ['分段加载','请求合并','字典索引','缓存预热','倒排表','列式存储','并行检索','稀疏索引','分页预取','后台刷新']
+  const events = [trace('rollover')[0],message(1,'修复视频上传','user'),message(2,'先试断点续传。'),
+    ...filler,message(3,'优化检索耗时','user'),...methods.map((name,i)=>message(i+4,'先试'+name+'。'))]
+  let finish!: () => void
+  const stalled = new Promise<void>(resolve=>{ finish=resolve })
+  try {
+    await writeFile(file,encode(events))
+    await page.setViewportSize({width:390,height:690})
+    await page.goto(address+'/?session=rollover')
+    const options = page.locator('.branch-option strong')
+    await expect(options).toHaveCount(11)
+    await options.nth(6).click()
+    const detail = page.locator('.route-detail')
+    await expect(detail).toContainText('列式存储')
+    const before = await detail.elementHandle()
+    const top = (await detail.boundingBox())!.y
+    let blocked = false
+    await page.route('**/api',async route=>{
+      if (route.request().postDataJSON().method === 'directions') { blocked = true; await stalled }
+      await route.continue()
+    })
+    await appendFile(file,encode([message(20,'压缩音频文件','user'),message(21,'先试可变码率。')]))
+    await expect.poll(()=>blocked).toBe(true)
+    await expect(options).toHaveCount(11)
+    await expect(page.locator('.route-progress,.topic-loading,.loading')).toHaveCount(0)
+    await expect(action(page,'导出')).toBeDisabled()
+    expect(Math.abs((await detail.boundingBox())!.y-top)).toBeLessThan(1)
+    finish()
+    await expect(options).toHaveCount(12)
+    await expect(action(page,'导出')).toBeEnabled()
+    expect(await before!.evaluate(el=>el.isConnected)).toBe(true)
+    expect(Math.abs((await detail.boundingBox())!.y-top)).toBeLessThan(1)
+    await expect(page.locator('.route-knot[data-unread] strong')).toHaveText(['可变码率'])
+  } finally { finish(); await rm(file,{force:true}) }
+})
+
+test('unread follows individual route evidence across opens, folds and task views, not polling or regrouping',async({page})=>{
+  const file = join(home,'sessions','rollout-unread.jsonl')
+  const badge = page.locator('.route-unread')
+  const dots = page.locator('.route-knot[data-unread] .branch-option strong')
+  try {
+    await writeFile(file,encode([trace('unread')[0],message(1,'加快检索','user'),message(2,'先试倒排表。')]))
+    await page.setViewportSize({width:320,height:700})
+    await page.goto(address+'/?session=unread')
+    await expect(page.locator('.branch-option')).toHaveCount(1)
+    await expect(badge).toHaveCount(0)
+    await appendFile(file,encode([message(3,'实测耗时 760 ms，放弃。'),message(4,'改用分片索引。')]))
+    await expect(dots).toHaveText(['倒排表','分片索引'])
+    await action(page,'收起全部').click()
+    await expect(page.locator('.route-knot.cluster[data-unread]')).toHaveCount(1)
+    await expect(badge).toHaveText('未读 2')
+    await badge.click()
+    await expect(page.locator('.route-detail')).toContainText('760 ms')
+    await expect(dots).toHaveText(['分片索引'])
+    await action(page,'AI 合并同类路线').click()
+    await expect(dots).toHaveText(['分片索引'])
+    await page.goto(address+'/?session=other')
+    await expect(page.locator('.branch-option')).toHaveCount(2)
+    await expect(badge).toHaveCount(0)
+    await appendFile(file,encode([message(5,'压缩音频文件','user'),message(6,'先试可变码率。')]))
+    await page.goto(address+'/?session=unread')
+    await expect(dots).toHaveText(['分片索引','可变码率'])
+    await action(page,'单任务').click()
+    await expect(page.locator('.solution-node[data-unread] strong')).toHaveText(['可变码率'])
+    await action(page,'路线：可变码率').click()
+    await action(page,'查看全程路线树').click()
+    await expect(dots).toHaveText(['分片索引'])
+    await page.locator('.branch-option').filter({hasText:'分片索引'}).click()
+    await expect(badge).toHaveCount(0)
+    await page.reload()
+    await expect(page.locator('.branch-option')).toHaveCount(3)
+    await expect(badge).toHaveCount(0)
+    await appendFile(file,encode([message(7,'实测耗时 42 ms。')]))
+    await expect(dots).toHaveText(['可变码率'])
+    await action(page,'定位最新路线').click()
+    await expect(badge).toHaveCount(0)
+    await action(page,'偏好设置').click()
+    await action(page,'本地数据').click()
+    await action(page,'清除本地标注').click()
+    await action(page,'确认清除').click()
+    await expect(badge).toHaveCount(0)
+    await page.reload()
+    await expect(page.locator('.branch-option')).toHaveCount(3)
+    await expect(badge).toHaveCount(0)
+  } finally { await rm(file,{force:true}) }
 })
 
 test('topic headings open the actual strategy and its later evidence; the same issue is readable in knowledge',async({page})=>{
@@ -1274,14 +1368,39 @@ test('a finding without a concrete method opens its own evidence instead of a ho
   await expect(page.locator('.record[open]')).toContainText('共用了缓存键')
 })
 
-test('latest branch is already in view, highlights survive grouping and empty prompts never become tasks',async({page})=>{
-  const file = join(home,'sessions','rollout-recent.jsonl')
+function recentMethods() {
   const events = ['合并购物车','压缩导出文件','优化登录验证','裁剪图片','优化服务器查询','加快页面渲染',
     '降低请求延迟','升级配置格式','降低系统能耗','提高订单吞吐','缩短检索耗时','显示图片预览','降低搜索延迟']
   const methods = ['集中结算','分块压缩','令牌续期','居中取景','查询预热','延迟加载','请求合并','版本探测',
     '异步调度','批量处理','倒排表','缩略图','内存索引']
-  await writeFile(file,encode([trace('recent')[0], ...events.flatMap((t,i)=>[
-    message(i*3+1,t,'user'),message(i*3+2,'先试'+methods[i]+'。'),message(i*3+3,'实测耗时 '+(300-i*10)+' ms。')]),
+  return events.flatMap((t,i)=>[
+    message(i*3+1,t,'user'),message(i*3+2,'先试'+methods[i]+'。'),message(i*3+3,'实测耗时 '+(300-i*10)+' ms。')])
+}
+
+test('taller verification links and new branches do not recenter a live tree before the reader interacts',async({page})=>{
+  const file = join(home,'sessions','rollout-steady.jsonl')
+  await writeFile(file,encode([trace('steady')[0], ...recentMethods()]))
+  try {
+    await page.setViewportSize({width:420,height:720})
+    await page.goto(address+'/?session=steady')
+    const latest=page.locator('.stage-branch.latest')
+    await expect(latest).toBeInViewport({ratio:.9})
+    const currentLabel = page.locator('.branch-option strong').filter({hasText:'内存索引'})
+    const y = (await currentLabel.boundingBox())!.y
+    const height = (await latest.boundingBox())!.height
+    await appendFile(file,encode([cmd(52,'npm test -- search',1,'FAIL cold start'),cmd(53,'npm test -- search',0,'7 passed')]))
+    await expect(latest.locator('.stage-checks')).toContainText('同项复验通过')
+    expect((await latest.boundingBox())!.height).toBeGreaterThan(height)
+    expect(Math.abs((await currentLabel.boundingBox())!.y-y)).toBeLessThan(1)
+    await appendFile(file,encode([message(60,'压缩音频文件','user'),message(61,'先试可变码率。')]))
+    await expect(latest).toContainText('可变码率')
+    expect(Math.abs((await currentLabel.boundingBox())!.y-y)).toBeLessThan(1)
+  } finally { await rm(file,{force:true}) }
+})
+
+test('latest branch is already in view, highlights survive grouping and empty prompts never become tasks',async({page})=>{
+  const file = join(home,'sessions','rollout-recent.jsonl')
+  await writeFile(file,encode([trace('recent')[0], ...recentMethods(),
     message(50,'继续','user'),message(51,'有其他办法吗','user'),cmd(52,'npm test',0,'42 passed')]))
   try {
     await page.setViewportSize({width:420,height:720})

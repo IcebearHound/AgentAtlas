@@ -146,7 +146,7 @@ export class WindowReader {
         project: decoder.cwd ? clean(cwd.split(/[\\/]/).pop(), 80) || session.project : session.project,
         title: title ? brief(title, 96) : session.title }
     }
-    return { session: resolved, entries, start: this.start, end,
+    return { session: resolved, entries, start: this.start, end, partialFrom: partial ? this.consumed : undefined,
       warnings: { invalid: decoder.invalid, oversized: this.oversized, partial } }
   }
 }
