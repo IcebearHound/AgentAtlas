@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ArrowUpRight, ChevronLeft, ChevronRight, FileDiff, MoveRight, ShieldAlert } from 'lucide-react'
 import { failureExcerpt, nextAttempt } from '../core/insights.ts'
 import { brief, type Atlas, type Entry } from '../core/types.ts'
-import { Dialog, formatTime } from './shared.tsx'
+import { Dialog, formatTime, TextSelect } from './shared.tsx'
 
 const results = { error: '失败', ok: '成功', stopped: '已中断', observed: '已记录', pending: '等待结果' }
 
@@ -31,9 +31,9 @@ export function FailureReview({ atlas, entries, initial, go, close }: {
 
   return <Dialog className="review-dialog" title="失败复盘" icon={ShieldAlert} close={close}>
     <div className="row review-nav">
-      <select aria-label="选择失败事件" className="grow" value={current.id} onChange={e => select(e.target.value)}>
+      <TextSelect aria-label="选择失败事件" className="grow" value={current.id} onChange={e => select(e.target.value)}>
         {failures.map((f, i) => <option key={f.id} value={f.id}>{i + 1} · {atlas.byEntry.get(f.id)?.label} · {brief(f.title, 68)}</option>)}
-      </select>
+      </TextSelect>
       <button className="icon" disabled={!index} aria-label="上一次失败" onClick={() => select(failures[index - 1].id)}><ChevronLeft /></button>
       <small>{index + 1} / {failures.length}</small>
       <button className="icon" disabled={index === failures.length - 1} aria-label="下一次失败" onClick={() => select(failures[index + 1].id)}><ChevronRight /></button>

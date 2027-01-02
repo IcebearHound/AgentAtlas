@@ -15,7 +15,7 @@
 ### 在 Windows 上打开 Codex 面板
 
 1. 登录一次支持对话应用的 Codex 桌面版，保存工作并完全退出。
-2. 双击 [AgentAtlas-0.1.1-Setup-x64.exe][windows]，保留 **安装 Codex 对话面板**，点 **安装并打开**。默认位置无需管理员权限。此版未签名，若 Windows 显示“未知发布者”，请核对下载来源和程序名。
+2. 双击 [AgentAtlas-0.1.2-Setup-x64.exe][windows]，保留 **安装 Codex 对话面板**，点 **安装并打开**。如需避免管理员授权，可选 **个人目录**。此版未签名，若 Windows 显示“未知发布者”，请核对下载来源和程序名。
 3. 看到“已固定 Codex 面板”后，重新打开 Codex，在对话右侧点 **＋ → AgentAtlas**。面板顶部的 **本对话** 表示已按对话 ID 匹配本机记录。新对话还没写入记录时，面板会等待，不会打开同项目的其他对话。
 
 **找不到入口？** 在 **＋ → 自定义** 勾选 **AgentAtlas**，点 **完成**。如果列表里也没有，按 [Codex 面板指南](docs/codex.md) 检查 `agentatlas` MCP 服务。
@@ -34,9 +34,9 @@
 
 注册面板需要 Codex CLI，安装器会尝试查找桌面版自带的 CLI。自动固定依赖 Codex 桌面版 26.1218 的偏好格式，只影响当前本机账号。已有的独立面板不会被覆盖。
 
-**安装位置**：已发布的 v0.1.1 默认使用个人目录。从 `main` 构建的安装器首次安装和 **恢复默认** 时优先使用 `D:\Program Files\AgentAtlas`；没有可用的本地固定 D 盘时使用个人目录。重装和升级保留原位置。
+**安装位置**：首次安装和 **恢复默认** 时优先使用 `D:\Program Files\AgentAtlas`；没有可用的本地固定 D 盘时使用个人目录。重装和升级保留原位置。
 
-写入受保护目录被拒绝时，只有处理程序文件的进程会请求 Windows 授权。取消授权后可选其他可写目录；新版安装器可直接点 **个人目录**。
+写入受保护目录被拒绝时，只有处理程序文件的进程会请求 Windows 授权。取消授权后可点 **个人目录**，或选择其他可写目录。
 
 双击托盘图标重新打开工作台，右键可离线查看文件或退出本地服务。重装、迁移或卸载前，先退出托盘程序。
 
@@ -46,7 +46,7 @@
 
 两个 ZIP 包都需要 Node.js 22.16+，请完整解压后再运行。Windows 安装器已内置 Node.js。
 
-| 下载 v0.1.1 | 如何打开 |
+| 下载 v0.1.2 | 如何打开 |
 | --- | --- |
 | [Codex 面板 ZIP][panel] | 需要 Codex CLI 和支持对话应用的桌面版。Windows 双击 `Install-Codex.cmd`，其他系统运行 `node scripts/install-codex.mjs`。在 **＋ → 自定义** 添加面板。 |
 | [VS Code 扩展][vsix] | 在 VS Code 桌面版 1.106+ 选择 **从 VSIX 安装**。打开可信工作区，运行 **AgentAtlas: 打开探索工作台**。也可右键本机 JSONL 文件，选 **AgentAtlas: 跟踪 JSONL 会话**。 |
@@ -102,7 +102,7 @@
 
 除离线 HTML 外，AgentAtlas 默认在启动后及前台运行期间每 6 小时向 GitHub 查询正式版，不上传会话、路径或标注。打开 **偏好设置**，可关闭 **自动检查更新** 或手动 **检查更新**。如果设置已分组，先展开 **版本与更新**。
 
-- **Codex 面板与本地服务**：从 v0.0.10 起，点 **查看更新 → 原地更新**。首次升级到 v0.1.1 后，在 Codex 设置中重启一次 `agentatlas` MCP 服务，再打开面板，即可按需加载主题模型。从 v0.0.9 或更早的面板升级，请用新版面板 ZIP 重装，再重启 `agentatlas` MCP。详见[面板更新与卸载](docs/codex.md)。
+- **Codex 面板与本地服务**：从 v0.0.10 起，点 **查看更新 → 原地更新**。从 v0.1.0 或更早版本升级后，在 Codex 设置中重启一次 `agentatlas` MCP 服务，再打开面板，即可按需加载主题模型。从 v0.0.9 或更早的面板升级，请用新版面板 ZIP 重装，再重启 `agentatlas` MCP。详见[面板更新与卸载](docs/codex.md)。
 - **VS Code 与离线版**：扩展点 **安装新版** 后按提示重载窗口。离线 HTML 需单独下载新版。
 - **Windows 桌面应用**：先退出托盘程序，再从 Windows **已安装的应用** 卸载，或重开安装器点 **卸载应用**。默认保留面板和更新偏好，可勾选额外清理项并核对路径。卸载不会删除会话、复盘或个人笔记。
 
@@ -126,9 +126,9 @@ npm start -- --demo --open
 ```sh
 npm run verify
 npm run package
-npm run test:codex -- release/AgentAtlas-0.1.1-codex.zip
+npm run test:codex -- release/AgentAtlas-0.1.2-codex.zip
 npm run test:portable
-npm run test:extension -- release/AgentAtlas-0.1.1.vsix
+npm run test:extension -- release/AgentAtlas-0.1.2.vsix
 ```
 
 - `verify` 执行类型检查、核心测试、构建与 Playwright 端到端用例。Windows 优先使用已安装的 Chrome 或 Edge。没有可用浏览器时，运行 `npx playwright install chromium`，也可用 `BROWSER_CHANNEL` 指定通道。
@@ -148,8 +148,8 @@ npm run test:extension -- release/AgentAtlas-0.1.1.vsix
 
 本地项目的授权说明在 [LICENSE.txt](LICENSE.txt)。构建会生成 `dist/THIRD_PARTY_NOTICES.txt`，独立 HTML 也包含第三方许可文本。
 
-[windows]: https://github.com/IcebearHound/AgentAtlas/releases/download/v0.1.1/AgentAtlas-0.1.1-Setup-x64.exe
-[html]: https://github.com/IcebearHound/AgentAtlas/releases/download/v0.1.1/AgentAtlas-0.1.1.html
-[panel]: https://github.com/IcebearHound/AgentAtlas/releases/download/v0.1.1/AgentAtlas-0.1.1-codex.zip
-[portable]: https://github.com/IcebearHound/AgentAtlas/releases/download/v0.1.1/AgentAtlas-0.1.1-portable.zip
-[vsix]: https://github.com/IcebearHound/AgentAtlas/releases/download/v0.1.1/AgentAtlas-0.1.1.vsix
+[windows]: https://github.com/IcebearHound/AgentAtlas/releases/download/v0.1.2/AgentAtlas-0.1.2-Setup-x64.exe
+[html]: https://github.com/IcebearHound/AgentAtlas/releases/download/v0.1.2/AgentAtlas-0.1.2.html
+[panel]: https://github.com/IcebearHound/AgentAtlas/releases/download/v0.1.2/AgentAtlas-0.1.2-codex.zip
+[portable]: https://github.com/IcebearHound/AgentAtlas/releases/download/v0.1.2/AgentAtlas-0.1.2-portable.zip
+[vsix]: https://github.com/IcebearHound/AgentAtlas/releases/download/v0.1.2/AgentAtlas-0.1.2.vsix

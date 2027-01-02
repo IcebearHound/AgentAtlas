@@ -1,0 +1,54 @@
+/* Keep the native select (keyboard, typeahead, top layer and touch fallback).
+   Toolbar selects can be transparent over a custom label; the picker is not. */
+@supports (appearance:base-select) and selector(::picker(select)){
+  select,select::picker(select){appearance:base-select}
+  select{align-items:center;gap:9px;white-space:nowrap;overflow:hidden}
+  select>button,select selectedcontent{
+    display:block;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left;font:inherit
+  }
+  select:hover{border-color:var(--edge)}
+  select:open{border-color:var(--lavender);box-shadow:0 0 0 3px var(--ring)}
+  select::picker-icon{
+    content:"";width:7px;height:7px;flex:none;margin:-3px 3px 0 auto;
+    border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)
+  }
+  select:open::picker-icon{transform:rotate(225deg);margin-top:3px}
+  select::picker(select){
+    box-sizing:border-box;min-width:max(156px,anchor-size(width));max-width:min(420px,100vw - 16px);
+    max-height:min(380px,60vh);overflow:auto;overscroll-behavior:contain;
+    margin:5px 9px 5px 0;padding:5px;border:1px solid var(--line);border-radius:12px;
+    background:var(--paper);color:var(--copy);box-shadow:var(--shadow-pop),var(--shadow-float);
+    font:450 13px/1.55 var(--font)
+  }
+  select option{
+    display:flex;align-items:center;gap:9px;min-height:35px;padding:7px 10px;
+    white-space:normal;overflow-wrap:anywhere;border-radius:7px;cursor:pointer;
+    background:transparent;color:var(--copy);text-align:left;font:inherit
+  }
+  select option:enabled:hover{background:var(--hover);color:var(--ink)}
+  select option:checked{background:var(--tint);color:var(--deep);font-weight:570}
+  select option:focus-visible{outline:1.5px solid var(--primary);outline-offset:-2px}
+  select option:checked:focus-visible{outline-color:var(--lavender)}
+  select option:disabled{color:var(--quiet);cursor:default}
+  select option::checkmark{
+    content:"";order:1;flex:none;margin:-3px 3px 0 auto;width:6px;height:11px;
+    border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)
+  }
+  select option:not(:checked)::checkmark{visibility:hidden}
+
+  .side-scope select{
+    field-sizing:content;max-width:min(440px,100vw - 100px);height:27px;
+    padding:2px 9px;background:var(--paper);border:1px solid var(--line);border-radius:7px
+  }
+  .side-scope select:is(:hover,:open){background:var(--tint);border-color:var(--lavender)}
+  .setting select::picker(select){position-area:bottom span-left;margin-inline:9px 0}
+  .side-scope selectedcontent svg{display:none}
+  .side-scope selectedcontent .scope-index::after{content:" ·"}
+  .side-scope select::picker(select){min-width:max(min(238px,100vw - 76px),anchor-size(width))}
+  .side-scope option[value=main]{margin-bottom:9px;position:relative}
+  .side-scope option[value=main]::after{
+    content:"";position:absolute;inset:auto 9px -5px;height:1px;background:var(--line)
+  }
+  .scope-index{flex:none;align-self:baseline;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}
+  .side-scope option:not(:checked) :is(svg,.scope-index){color:var(--muted)}
+}

@@ -80,6 +80,21 @@ internal static class WindowsChecks {
         }
         throw new Exception("Expected rejection: "+hint);
     }
+    static void RuntimeRollback() {
+        string path=Path.Combine(root,"node.exe");
+        File.WriteAllText(path,"previous runtime");
+        var changes=Create(setup,"Changes");
+        Call(changes,"Retire",path,false);
+        using (var data=new MemoryStream(new byte[]{1,2,3}))
+            Call(changes,"Put",path,data,new Action<int>(n=>{}));
+        using (var held=File.OpenRead(path)) {
+            var release=Task.Run(()=> { Thread.Sleep(120); held.Dispose(); });
+            try { ((IDisposable)changes).Dispose(); }
+            finally { release.Wait(); }
+        }
+        Check(File.ReadAllText(path)=="previous runtime","Lost previous runtime after a transient sharing violation");
+        Console.WriteLine("PASS: rollback restores the previous runtime after a short-lived file lock");
+    }
     static void Test(string mode) {
         Directory.CreateDirectory(menu);
         Directory.CreateDirectory(desk);
@@ -126,6 +141,7 @@ internal static class WindowsChecks {
         Click(w,"Motion");
         Check(!(bool)routes.GetType().GetProperty("Playing",All).GetValue(routes),"Motion did not pause");
         if (mode=="preview") return;
+        RuntimeRollback();
 
         var folder=Path.Combine(root,"桌面程序 A");
         var second=Path.Combine(root,"工作台 & B");

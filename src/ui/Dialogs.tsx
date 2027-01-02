@@ -6,7 +6,7 @@ import { facts } from '../core/tree.ts'
 import { promptFor, report } from '../core/report.ts'
 import { compareMetrics, failureExcerpt, numberLabel } from '../core/insights.ts'
 import { copy, save, extension, panel } from './bridge.ts'
-import { ACTIONS, Badge, Blank, Dialog, elapsed, formatTime, RELATIONS, SOURCES, STATUS, statusKeys } from './shared.tsx'
+import { ACTIONS, Badge, Blank, Dialog, elapsed, formatTime, RELATIONS, SOURCES, STATUS, statusKeys, TextSelect } from './shared.tsx'
 import { Diff } from './Evidence.tsx'
 import { searchEntries } from './Journal.tsx'
 
@@ -110,8 +110,8 @@ export function RelationDialog({ node, nodes, close, store, manual }: Close & {
     <div className="relation-intro"><span className="branch-tag">{node.label}</span><strong>{name(node)}</strong></div>
     <p className="body-copy"><b>{SOURCES[link.provenance]} · </b>{link.reason}</p>
     {source && <p className="muted-copy">前一尝试：{source.label} · {name(source)}</p>}
-    <label className="form-label">上游节点<select value={parent} onChange={e => changeParent(e.target.value)}>
-      {options.map(n => <option key={n.id} value={n.id}>{n.label} · {name(n)}</option>)}</select></label>
+    <label className="form-label">上游节点<TextSelect value={parent} onChange={e => changeParent(e.target.value)}>
+      {options.map(n => <option key={n.id} value={n.id}>{n.label} · {name(n)}</option>)}</TextSelect></label>
     <label className="form-label">关系类型<select value={kind} onChange={e => change(e.target.value as Relation)}>
       {Object.entries(RELATIONS).map(([id, label]) => <option key={id} value={id}>{label} · {id}</option>)}</select></label>
     <p className="hint">只可关联较早的节点。确认结果保存在本机，不会修改 Codex 历史。</p>
@@ -156,10 +156,10 @@ export function Compare({ a, b, atlas, close, change }: Close & {
       const other = index ? a : b
       const additional = n.concepts.filter(id => !other.concepts.includes(id))
       return <div className="compare-col" key={n.id}>
-        <select aria-label={index ? '右侧节点' : '左侧节点'} value={n.id} onChange={e => {
+        <TextSelect aria-label={index ? '右侧节点' : '左侧节点'} value={n.id} onChange={e => {
           const next = atlas.nodes.find(v => v.id === e.target.value)!
           if (index) change(a, next); else change(next, b)
-        }}>{atlas.nodes.map(v => <option key={v.id} value={v.id} disabled={v.id === other.id}>{v.label} · {name(v)}</option>)}</select>
+        }}>{atlas.nodes.map(v => <option key={v.id} value={v.id} disabled={v.id === other.id}>{v.label} · {name(v)}</option>)}</TextSelect>
         <div className="row"><Badge node={n} /><small>{elapsed(duration(n))} · {actions.length} 次操作 · {files.length} 个文件</small></div>
         <section><h4>假设与说明</h4><p>{brief(n.hypothesis || '记录中没有公开的方案说明。', 450)}</p></section>
         <section><h4>执行证据</h4><p>{brief(failure ? failureExcerpt(failure) : result?.output || result?.title || actions.findLast(e => e.output)?.output || '没有对应的执行结果。', 260)}</p>

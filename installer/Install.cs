@@ -36,10 +36,23 @@ namespace Atlas {
             trash.Add(saved);
             OnError(delegate { File.Move(saved, path); });
         }
+        // A just-exited registration worker can leave its executable briefly
+        // locked. Finish removing the staged file before restoring its backup.
+        static void UndoPut(string path) {
+            for (int delay = 40; ; delay *= 2) {
+                Installation.Plain(path);
+                try { File.Delete(path); return; }
+                catch (IOException error) {
+                    int code = error.HResult & 65535;
+                    if ((code != 32 && code != 33) || delay > 640) throw;
+                    System.Threading.Thread.Sleep(delay);
+                }
+            }
+        }
         public void Put(string path, Stream data, Action<int> count) {
             Installation.Plain(path);
             using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
-                OnError(delegate { File.Delete(path); });
+                OnError(delegate { UndoPut(path); });
                 byte[] bytes = new byte[131072];
                 int size;
                 while ((size = data.Read(bytes,0,bytes.Length)) > 0) {

@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
+import { gunzipSync } from 'node:zlib'
 import { appendFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve, join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -103,8 +104,11 @@ try {
   const model = await readFile('assets/topics.bin')
   const start = 8 + model.readUInt32LE(4)
   const size = Buffer.byteLength(contents[0].text)
-  assert.ok(size < 2 * 1024 * 1024, 'Panel must not embed all topic weights: ' + size)
-  assert.match(contents[0].text, /id="topics"[^>]*>vocab:/)
+  assert.ok(size < 1.5 * 1024 * 1024, 'Panel startup payload grew: ' + size)
+  assert.doesNotMatch(contents[0].text, /data:font\//)
+  const vocab = contents[0].text.match(/id="topics"[^>]*>vocab\.gz:([^<]+)</)?.[1]
+  assert.ok(vocab)
+  assert.deepEqual(gunzipSync(Buffer.from(vocab, 'base64')), model.subarray(0,start))
   const rows = async (indices, build = version) => call(READ_TOOL,{ request:{method:'topicRows', version:build, indices} })
   const batch = await rows([50,2])
   assert.deepEqual(batch.content,[])
@@ -195,7 +199,7 @@ try {
         catch(e){send({id,error:{code:-32603,message:String(e)}})}
       }else if(id!=null) send({id,error:{code:-32601,message:'Unsupported method'}})
     })
-    frame.srcdoc=html.replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; font-src data:; img-src data:">')
+    frame.srcdoc=html.replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; font-src \'none\'; img-src data:">')
   },{html:contents[0].text,tool,activation})
   const p=page.frameLocator('iframe')
   const action=name=>p.getByRole('button',{name,exact:true})

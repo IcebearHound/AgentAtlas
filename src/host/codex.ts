@@ -45,7 +45,7 @@ export function codexPanel(onDemand = false) {
   const count = (model.length - start) / ROW_BYTES
   if (!Number.isInteger(count) || count < 1) throw Error('主题模型格式错误。')
   const html = PANEL_HTML.replace('__ATLAS_TOPIC_DATA__', onDemand ?
-    'vocab:' + model.subarray(0, start).toString('base64') : topicData)
+    'vocab.gz:' + gzipSync(model.subarray(0, start)).toString('base64') : topicData)
   let encoded: string | undefined
   return {
     reader: new PanelReader(), html, version: ATLAS_VERSION,

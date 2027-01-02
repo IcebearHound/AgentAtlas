@@ -1,22 +1,24 @@
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, MessagesSquare } from 'lucide-react'
+import { ArrowUpRight, MessageSquare, MessagesSquare } from 'lucide-react'
 import type { Entry, Segment, Session } from '../core/types.ts'
 import { request } from './bridge.ts'
 import type { Overview } from './useDirections.ts'
 import { RecordContent } from './Evidence.tsx'
-import { Dialog, formatTime } from './shared.tsx'
+import { Dialog, formatTime, TextSelect } from './shared.tsx'
 
 export function SideScope({ sides, change }: { sides: Overview['sides']; change: (value:string) => void }) {
   if (!sides.sessions.length && !sides.error && !sides.missing) return null
   return <div className="banner side-scope">
     {(sides.sessions.length > 0 || sides.missing) && <label>
       <MessagesSquare size={15}/>范围
-      <select aria-label="会话范围" value={sides.scope} onChange={e => change(e.target.value)}>
-        <option value="all">主对话 + {sides.sessions.length} 个侧聊</option>
-        <option value="main">仅主对话</option>
+      <TextSelect aria-label="会话范围" value={sides.scope} onChange={e => change(e.target.value)}>
+        <option value="all"><MessagesSquare size={16} aria-hidden/>主对话 + {sides.sessions.length} 个侧聊</option>
+        <option value="main"><MessageSquare size={16} aria-hidden/>仅主对话</option>
         {sides.missing && <option value={sides.scope} disabled>所选侧聊已不在当前范围</option>}
-        {sides.sessions.map((s,i) => <option key={s.id} value={s.id}>侧聊 {i+1} · {s.title}</option>)}
-      </select>
+        {sides.sessions.map((s,i) => <option key={s.id} value={s.id}>
+          <span className="scope-index">侧聊 {i+1}</span> <span>{s.title}</span>
+        </option>)}
+      </TextSelect>
     </label>}
     {sides.pending && <span>同步中</span>}
     {sides.error && <button className="text-button" onClick={sides.retry}>{sides.error} · 重试</button>}

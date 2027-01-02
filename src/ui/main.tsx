@@ -18,10 +18,16 @@ class ErrorBoundary extends Component {
   }
 }
 declare const ATLAS_VERSION: string
+declare const ATLAS_PANEL: boolean
 function mount() {
   const root = createRoot(document.getElementById('root')!)
   window.atlasMounted = () => root.unmount()
   root.render(<ErrorBoundary />)
 }
 if (window.atlasMounted) window.atlasNext = { version: ATLAS_VERSION, mount }
-else void loadPreferences().catch(() => undefined).then(mount)
+else {
+  // Start the host handshake before React's first render. The first read
+  // shares the connection and handles connection errors in the panel.
+  if (ATLAS_PANEL) void import('./panel.ts').then(m => m.connect()).catch(() => {})
+  void loadPreferences().catch(() => undefined).then(mount)
+}

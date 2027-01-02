@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { createElement, useEffect, useId, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react'
 import { Activity, ArrowLeftRight, BadgeCheck, Binary, BookOpen, BrainCircuit, Check, ChevronDown,
   CircleDashed, CircleHelp, CircleX, Code2, Database, FilePenLine, FileSearch, Gauge, GitBranch,
   GitFork, GitPullRequestArrow, Globe, Lightbulb, ListChecks, MessageSquareText, Microscope, Network,
@@ -95,6 +95,15 @@ export function Badge({ node }: { node: Branch }) {
   const { icon: Icon, tone } = STATUS[node.status]
   return <span className={`badge ${tone}`}><Icon size={14} />{statusLabel(node)}</span>
 }
+// A real flex child lets long selected titles ellipsize without clipping the
+// chevron. Older webviews keep their platform's built-in selected label.
+export function TextSelect({ children, ...props }: ComponentProps<'select'>) {
+  return <select {...props}>
+    {CSS.supports('appearance:base-select') && <button type="button">{createElement('selectedcontent')}</button>}
+    {children}
+  </select>
+}
+
 export function Brand({ compact = false }: { compact?: boolean }) {
   return <span className="brand">
     <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">

@@ -998,6 +998,41 @@ test('text drag on nodes, keyboard menu and copy use exactly the selected fragme
   await expect(page.getByRole('status')).toContainText('粘贴到 Codex')
 })
 
+test('narrow scope picker wraps long titles, cancels and accepts keyboard and pointer selection', async ({page}) => {
+  test.skip(!await page.evaluate(() => CSS.supports('appearance:base-select')), 'Platform picker')
+  const file = (id:string) => join(home,'sessions','rollout-picker-'+id+'.jsonl')
+  const title = '查询结果可见性与跨版本索引对照实验：检查早期快照中遗漏的边界条件'
+  const [root,side] = ['root','side'].map(file)
+  try {
+    await writeFile(root, encode(trace('picker')))
+    await writeFile(side, encode([row(0,'session_meta',{ id:'picker-side',cwd:'D:\\projects\\atlas',
+      title,attached_thread:true,forked_from_id:'picker' }),message(1,'检查历史快照','user')]))
+    await page.setViewportSize({width:320,height:640})
+    await page.goto(address+'/?session=picker')
+    const scope = page.getByRole('combobox',{name:'会话范围'})
+    const option = scope.locator('option').last()
+    await scope.click()
+    await expect(option).toBeVisible()
+    await expect(option).toContainText(title)
+    expect(await option.evaluate(o => {
+      const box = o.getBoundingClientRect()
+      return box.height > 45 && box.left >= 0 && box.right <= innerWidth && o.scrollWidth <= o.clientWidth
+    })).toBe(true)
+    await page.keyboard.press('End')
+    await page.keyboard.press('Escape')
+    await expect(scope).toHaveValue('all')
+    await scope.click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await expect(scope.locator('selectedcontent')).toContainText(title)
+    expect(await scope.evaluate(s => s.scrollWidth <= s.clientWidth)).toBe(true)
+    await scope.click()
+    await scope.locator('option[value=main]').click()
+    await expect(scope).toHaveValue('main')
+    await expect(option).toBeHidden()
+  } finally { await Promise.all([root,side].map(f=>rm(f,{force:true}))) }
+})
+
 test('new attached chats appear live, retain their own evidence and follow the scope across four views',async({page})=>{
   const file = (id:string) => join(home,'sessions','rollout-joined-'+id+'.jsonl')
   const files = ['root','attached','fork','outer'].map(file)

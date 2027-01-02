@@ -8,7 +8,7 @@ declare const ATLAS_VERSION: string
 import { UPDATE_KEY, UPDATE_TOOL, type UpdateRequest, type UpdateStatus, type PagePart } from '../core/updates.ts'
 
 declare global { interface Window { atlasConnection?: Promise<App> } }
-function connect() {
+export function connect() {
   if (!window.atlasConnection) {
     const app = new App({ name: 'AgentAtlas', version: ATLAS_VERSION }, {}, { autoResize: false, webMcpBridge: false })
     const theme = (value?: string) => {

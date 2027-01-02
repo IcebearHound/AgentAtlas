@@ -70,7 +70,13 @@ export async function currentThread(): Promise<Catalog> {
 export async function topicWeights() {
   if (ATLAS_PANEL) {
     const data = document.getElementById('topics')!.textContent!
-    if (data.startsWith('vocab:')) return { vocab: decodeBase64(data.slice(6)), read: (await import('./panel.ts')).readRows }
+    const prefix = 'vocab.gz:'
+    if (data.startsWith(prefix)) {
+      const compressed = decodeBase64(data.slice(prefix.length))
+      const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))
+      const vocab = new Uint8Array(await new Response(stream).arrayBuffer())
+      return { vocab, read: (await import('./panel.ts')).readRows }
+    }
   }
   if (panel || standalone) return decodeBase64(document.getElementById('topics')!.textContent!)
   if (api) return new Uint8Array(await host<ArrayBuffer>({ method: 'topics' }))
