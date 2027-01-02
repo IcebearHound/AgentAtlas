@@ -12,6 +12,7 @@
 @import "./conversation.css";
 @import "./execution.css";
 @import "./selection.css";
+@import "./panel.css";
 @media(max-width:1160px){
   .viewbar .view-tabs{gap:15px}
   .viewbar .view-tools .action span,.viewbar .quick-search span,.viewbar .quick-search kbd{display:none}

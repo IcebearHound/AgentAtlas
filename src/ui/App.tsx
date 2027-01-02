@@ -11,7 +11,7 @@ import { useSource } from './useSource.ts'
 import { useDirections } from './useDirections.ts'
 import { SideEvidence, SideScope } from './SideChats.tsx'
 import { Directions, RouteExport, type RouteProps } from './Directions.tsx'
-import { createRouteProjection } from '../core/routeProjection.ts'
+import { useProjection } from './useProjection.ts'
 import type { RoutePosition } from './RouteTree.tsx'
 import { Solutions } from './Solutions.tsx'
 import type { Reference } from '../core/directionFacts.ts'
@@ -177,8 +177,9 @@ export function App({ recover }: { recover: boolean }) {
   const annotation = reviewReady && !place.auto ? source.segment.review : undefined
   const all = place.all ?? !demo
   const grouping = place.raw ? undefined : source.topicModel
-  const projection = useMemo(() => book.map ? createRouteProjection(book.map, session.title, annotation, grouping) : undefined,
-    [book.map, session.title, annotation, grouping])
+  const { projection, pending: groupingPending, failed: groupingFailed } = useProjection(book.map, session.title, annotation, grouping,
+    goalKnowledge ? 'knowledge' : routes && !summary ? all ? 'routeMap' : 'tasks' : undefined,
+    source.live && !player.replaying ? overviewKey : undefined)
   const routeMap = routes && !summary && all ? projection?.routeMap : undefined
   const knowledge = goalKnowledge ? projection?.knowledge : undefined
   // Base ownership on the unfiltered topic. A search result or a shared
@@ -505,7 +506,7 @@ export function App({ recover }: { recover: boolean }) {
     {inspecting ? <PanelRightClose /> : <PanelRightOpen />}{toolsMenu && (inspecting ? '关闭详情面板' : '打开详情面板')}
   </button>
   if (placeholder) return <div className="loading"><LoaderCircle className="spin" />正在读取本机记录…</div>
-  return <BranchNotes.Provider value={notes}><main className={`app ${wide ? 'focus-mode' : ''} ${inspecting && view !== 'journal' && project == null && hasEvents ? 'inspecting' : ''}`}
+  return <BranchNotes.Provider value={notes}><main data-panel={panel || undefined} className={`app ${wide ? 'focus-mode' : ''} ${inspecting && view !== 'journal' && project == null && hasEvents ? 'inspecting' : ''}`}
     onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); drag(true) } }}
     onDragLeave={e => { if (!e.relatedTarget) drag(false) }}
     onDrop={e => { e.preventDefault(); drag(false); const f = e.dataTransfer.files[0]; if (f) void importLog(f) }}>
@@ -513,7 +514,8 @@ export function App({ recover }: { recover: boolean }) {
       const f = e.target.files?.[0]; if (f) void importLog(f); e.target.value = ''
     }} />
     {!wide && <header className="topbar">
-      {(!panel || waiting) && <><Brand /><i className="divider brand-divider" /></>}
+      {panel ? <Brand compact /> : <><Brand /><i className="divider brand-divider" /></>}
+      <div className="session-heading">
       <div className="breadcrumb">
         {!waiting && <><button className="project-crumb" title={session.source === 'codex' && project == null ? '查看项目总览' : '选择项目'}
           onClick={() => {
@@ -532,6 +534,7 @@ export function App({ recover }: { recover: boolean }) {
           <LocateFixed size={14} /><span>回到本对话</span>
         </button>)}
       {panel && <span className="panel-build" title="当前面板版本">v{ATLAS_VERSION}</span>}
+      </div>
       {demo && project == null && <span className="sample-badge">示例</span>}
       <div className="top-actions">
         {project == null && !waiting && <button className={`connection ${watching || (demo && source.catalog.connected) ? 'connected' : ''}`}
@@ -542,7 +545,7 @@ export function App({ recover }: { recover: boolean }) {
         </button>}
         <i className="divider" />
         <button className="action" aria-label="导入" title="导入 Codex JSONL 或 JSON 快照" onClick={upload}><Upload /><span>导入</span></button>
-        {project == null && <button className="action" aria-label="导出" title={routes ? summary ? '导出方向摘要' : routeMap ? '导出全程路线树' : '导出路线复盘' : messages ? '导出对话树' : goalKnowledge ? '导出目标知识' : '导出报告'} disabled={!hasEvents || overviewView && book.pending || routes && !task && !routeMap?.count} onClick={() => openModal('export')}><Download /><span>导出</span></button>}
+        {project == null && <button className="action" aria-label="导出" title={routes ? summary ? '导出方向摘要' : routeMap ? '导出全程路线树' : '导出路线复盘' : messages ? '导出对话树' : goalKnowledge ? '导出目标知识' : '导出报告'} disabled={!hasEvents || groupingPending || overviewView && book.pending || routes && !task && !routeMap?.count} onClick={() => openModal('export')}><Download /><span>导出</span></button>}
         <button className="icon guide-action" title="使用导览 (F1)" aria-label="使用导览" onClick={() => openModal('guide')}><Compass /></button>
         <button className={updates.pending ? 'icon has-release' : 'icon'} title={updates.pending ? '可更新至 v' + updates.pending : '偏好设置'} aria-label="偏好设置" onClick={() => openModal('settings')}><Settings2 /></button>
       </div>
@@ -593,7 +596,7 @@ export function App({ recover }: { recover: boolean }) {
     }}/>}
     {source.error && <div className="banner danger" role="alert"><CircleAlert size={15} />{source.error}
       <button className="icon small" aria-label="关闭错误提示" onClick={() => source.setError('')}><X /></button></div>}
-    {!waiting && !demo && !source.topicModel && project == null && (routes || goalKnowledge) &&
+    {!waiting && !demo && (!source.topicModel || groupingFailed) && project == null && (routes || goalKnowledge) &&
       <div className="banner" role="status"><CircleAlert size={15} />主题模型读取失败，暂按原任务显示。重新打开会话可重试。</div>}
     {project == null && view === 'knowledge' && !waiting && <KnowledgeNav detailed={detailed} back={back} change={layer} session={selectedSide || session} total={book.sides.onlySide ? undefined : concepts.length}
       sideScope={book.sides.onlySide ? '仅看侧聊' : book.sides.streams.length ? '含侧聊' : undefined}
@@ -617,8 +620,9 @@ export function App({ recover }: { recover: boolean }) {
       move={p => keep(old => new Map(old).set(project, p))}
       terms={vocabulary[projectScope] || NO_TERMS} checks={checks} marks={savedMarks} /> :
       <div className={`workspace ${view}`}>
-        {waiting ? <Blank icon={MessageSquareText}
-          title={loading ? '正在匹配当前对话…' : source.error ? '无法载入当前对话' : pending ? '正在等待本对话的记录' : '请选择本地会话'}
+        {waiting && loading ? <div className="panel-opening" role="status"><Brand compact />正在匹配当前对话…</div> :
+          waiting ? <Blank icon={MessageSquareText}
+          title={source.error ? '无法载入当前对话' : pending ? '正在等待本对话的记录' : '请选择本地会话'}
           hint={loading || source.error ? '' : pending ? '本地记录写入后将自动显示。云端或临时对话可以手动导入。' :
             source.catalog.threadState === 'ambiguous' ? '找到多份同 ID 的记录，请手动选择。' :
             source.catalog.threadState === 'unlinked' ? 'Codex 未提供对话 ID。请选择会话或导入记录。' :
@@ -627,9 +631,10 @@ export function App({ recover }: { recover: boolean }) {
             <button className="btn primary" onClick={() => openModal('switch')}>选择会话</button>
             <button className="btn" onClick={returnToThread}>重新匹配</button>
           </div>}
-        </Blank> : hasEvents && routes ? summary ? <Directions key={overviewKey} {...routeProps} /> :
+        </Blank> : groupingPending && !projection ? <div className="topic-loading" role="status"><LoaderCircle className="spin" />正在整理技术路线…</div>
+          : hasEvents && routes ? summary ? <Directions key={overviewKey} {...routeProps} /> :
           <Solutions key={overviewKey} {...routeProps} tree={solutions} method={method} selectMethod={selectMethod}
-            tasks={tasks} latestTask={latestTask} canMerge={!!source.topicModel} conversation={() => changeView('messages')}
+            tasks={tasks} latestTask={latestTask} canMerge={!!source.topicModel && !groupingFailed} conversation={() => changeView('messages')}
             routeMap={routeMap} position={place} move={next => move({ ...next, session: session.id })}
             reviewAvailable={reviewReady && !!source.segment.review}
             reviewError={reviewReady ? source.segment.reviewError : undefined} /> : hasEvents ? <>
@@ -675,7 +680,7 @@ export function App({ recover }: { recover: boolean }) {
       </div>}
     {sideProof && sideProof.root === session.id && <SideEvidence key={sideProof.id} {...sideProof}
       close={() => viewSideProof(undefined)} open={() => { viewSideProof(undefined); open(sideProof.session) }}/>}
-    {loading && <div className="loading"><LoaderCircle className="spin" />正在读取本机记录…</div>}
+    {loading && !waiting && <div className="loading"><LoaderCircle className="spin" />正在读取本机记录…</div>}
     {dropping && <div className="drop-zone"><Upload size={35} />松开即可导入 Codex 记录</div>}
     {toast && createPortal(<div className="toast" role="status">{toast}</div>, document.querySelector('dialog[open]') || document.body)}
     <SelectionMenu key={session.id} notify={notify}/>

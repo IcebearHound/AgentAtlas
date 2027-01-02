@@ -8,6 +8,7 @@ import { buildRouteMap, taskTrees, type RouteReview } from '../src/core/routeMap
 import { createRouteProjection } from '../src/core/routeProjection.ts'
 import { mergeTopics } from '../src/core/semanticTopics.ts'
 import { TopicEncoder } from '../src/core/topicEncoder.ts'
+import { PanelTopics } from '../src/core/panelTopics.ts'
 import { decode, delayedOutcome, message } from './fixtures.ts'
 
 const book = (...rows:unknown[]) => buildDirections(indexDirections(decode(...rows)), '项目开发')
@@ -16,6 +17,33 @@ class CountingEncoder extends TopicEncoder {
   override embed(text:string) { this.calls++; return super.embed(text) }
 }
 const weights = readFileSync('assets/topics.bin')
+
+test('the panel requests only missing public vector rows and produces the full model projection',async () => {
+  const start = 8 + weights.readUInt32LE(4)
+  const requested = new Set<number>()
+  const sparse = new PanelTopics(weights.subarray(0,start),async ids => {
+    assert.deepEqual([...new Set(ids)].sort((a,b)=>a-b),ids)
+    assert.ok(ids.every(i=>!requested.has(i)))
+    ids.forEach(i=>requested.add(i))
+    return Buffer.concat(ids.map(i=>weights.subarray(start+68*i,start+68*(i+1))))
+  })
+  const source = book(...delayedOutcome())
+  const run = (encoder:TopicEncoder) => {
+    const plan = createRouteProjection(source,'项目开发',undefined,encoder)
+    return [plan.routeMap,plan.tasks,plan.knowledge,encoder.embed('cacheVisibility 搜索面板')]
+  }
+  let attempt = sparse.project(run)
+  assert.ok(attempt.missing && !attempt.result)
+  while (attempt.missing) {
+    await sparse.fill(attempt.missing)
+    attempt = sparse.project(run)
+  }
+  assert.deepEqual(attempt.result,run(new TopicEncoder(weights)))
+  assert.ok(requested.size > 0 && requested.size < 1000)
+  assert.deepEqual(sparse.project(run).result,attempt.result)
+  const broken = new PanelTopics(weights.subarray(0,start),async () => new Uint8Array(1))
+  await assert.rejects(broken.fill([1]),/数据不完整/)
+})
 
 test('shared-noun comparisons reuse embeddings within a projection, not across snapshots', () => {
   const model = new CountingEncoder(weights)

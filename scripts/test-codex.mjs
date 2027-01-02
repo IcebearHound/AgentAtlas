@@ -98,6 +98,22 @@ try {
   assert.equal(contents[0].mimeType,'text/html;profile=mcp-app')
   assert.deepEqual(contents[0]._meta.ui.csp.connectDomains,[])
   assert.ok(contents[0].text.includes('<title>AgentAtlas</title>'))
+  const model = await readFile('assets/topics.bin')
+  const start = 8 + model.readUInt32LE(4)
+  const size = Buffer.byteLength(contents[0].text)
+  assert.ok(size < 2 * 1024 * 1024, 'Panel must not embed all topic weights: ' + size)
+  assert.match(contents[0].text, /id="topics"[^>]*>vocab:/)
+  const rows = async (indices, build = version) => call(READ_TOOL,{ request:{method:'topicRows', version:build, indices} })
+  const batch = await rows([50,2])
+  assert.deepEqual(batch.content,[])
+  assert.deepEqual(Buffer.from(batch._meta[PACKET_KEY].rows,'base64'),Buffer.concat([50,2].map(
+    i => model.subarray(start+68*i,start+68*(i+1)))))
+  for (const invalid of [[],[-1],[.5],[1000000],Array(4097).fill(0)]) assert.ok((await rows(invalid)).isError)
+  assert.ok((await rows([0],'99.0.0')).isError)
+  // A pre-optimization host can't dispatch row requests after an in-place
+  // upgrade. Its no-argument factory still returns all model bytes inline.
+  const previousHost = (await import('node:module')).createRequire(import.meta.url)(entry).codexPanel()
+  assert.ok(previousHost.html.includes(model.toString('base64')))
   const legacy = await rpc('mcpServer/resource/read',{...selector,uri:PANEL_URI})
   assert.equal(legacy.contents[0].uri,PANEL_URI)
   assert.ok(legacy.contents[0].text===contents[0].text)
@@ -126,7 +142,7 @@ try {
   browser = await chromium.launch({channel:browserChannel})
   const page = await browser.newPage({viewport:{width:410,height:770},locale:'zh-CN',reducedMotion:'reduce'})
   const errors = [], network = []
-  let compressed = false
+  let compressed = false, rowBytes = 0
   page.on('pageerror',e=>errors.push(e.message))
   // Give Chrome a real origin for the parent of an opaque-origin srcdoc frame.
   // Fulfil the one host document in memory; no request may leave this test.
@@ -146,6 +162,11 @@ try {
     if (tool === UPDATE_TOOL) return call(tool,args)
     assert.equal(tool, READ_TOOL)
     const result = await read(args.request)
+    if (args.request.method === 'topicRows') {
+      const keys = args.request.indices
+      assert.deepEqual(keys, [...new Set(keys)].sort((a,b)=>a-b))
+      rowBytes += result._meta[PACKET_KEY].rows.length
+    }
     if (result._meta[PACKET_KEY].gzip) compressed = true
     if (updatedBuild) result._meta[BUILD_KEY]=updatedBuild
     return result
@@ -183,6 +204,7 @@ try {
   }
   try {
     await expect(p.getByText('正在等待本对话的记录')).toBeVisible()
+    assert.equal(rowBytes,0)
     await expect(p.locator('.build-notice')).toContainText('本机已安装 '+updatedBuild)
     await action('查看设置').click()
     await expect(action('版本与更新')).toHaveAttribute('aria-expanded','true')
@@ -212,6 +234,10 @@ try {
     await appendFile(current, encode(events.slice(5)))
     await expect(action('路线树')).toHaveAttribute('aria-current','page')
     await expect(p.locator('.branch-option strong')).toHaveText(['ttl：30 → 60','快照隔离缓存'],{timeout:10000})
+    assert.ok(rowBytes > 0 && rowBytes < 64*1024)
+    await expect(p.locator('body')).not.toContainText('主题模型读取失败')
+    console.log('PASS: panel HTML %d bytes; first matching trace requested %d bytes of base64 rows.',size,rowBytes)
+    await shot('start')
     const menu = label => p.getByRole('menuitem',{name:label,exact:true})
     const option = p.locator('.branch-option').last()
     for (const label of ['添加到对话','添加到新侧边聊天','添加到新对话']) {

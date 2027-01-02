@@ -7,19 +7,23 @@ import { join, dirname } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { UPDATE_KEY, UPDATE_TOOL, stable } from '../core/updates.ts'
 import { Updater, installedVersion, hotInstall } from './updates.ts'
-import { BUILD_KEY, PACKET_KEY, PANEL_TOOL, PANEL_URI, panelUri, READ_TOOL } from '../core/panel.ts'
+import { BUILD_KEY, PACKET_KEY, PANEL_TOOL, PANEL_URI, panelUri, READ_TOOL, ROW_LIMIT } from '../core/panel.ts'
+import { ROW_BYTES } from '../core/topicEncoder.ts'
 import { PROJECT_LIMIT } from '../core/types.ts'
 import { PanelReader } from './panel.ts'
 
 declare const ATLAS_VERSION: string
 declare const PANEL_HTML: string
 declare const PANEL_ICON: string
+declare const PANEL_TOPICS: string
 
 const icons = [{ src: PANEL_ICON, mimeType: 'image/png', sizes: ['256x256'] }]
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 const id = z.string().regex(/^[\w-]{22}$/)
 const read = z.strictObject({ request: z.discriminatedUnion('method', [
   z.strictObject({ method: z.literal('current') }),
+  z.strictObject({ method: z.literal('topicRows'), version: z.string().regex(stable),
+    indices: z.array(z.int().nonnegative()).min(1).max(ROW_LIMIT) }),
   z.strictObject({ method: z.literal('catalog'), archives: z.boolean().optional() }),
   z.strictObject({ method: z.literal('sides'), id }),
   z.strictObject({ method: z.literal('directions'), id, from: z.int().nonnegative(), until: z.int().positive() }),
@@ -31,11 +35,24 @@ const read = z.strictObject({ request: z.discriminatedUnion('method', [
 
 const entrypoints = [{ type: 'thread' }]
 const currentUri = panelUri(ATLAS_VERSION)
-export function codexPanel() {
-  const html = PANEL_HTML
+// Older hot-update hosts call codexPanel() with no argument and cannot
+// dispatch topicRows. Give those hosts the original self-contained page.
+export function codexPanel(onDemand = false) {
+  const model = Buffer.from(PANEL_TOPICS, 'base64')
+  const start = 8 + model.readUInt32LE(4)
+  const count = (model.length - start) / ROW_BYTES
+  if (!Number.isInteger(count) || count < 1) throw Error('主题模型格式错误。')
+  const html = PANEL_HTML.replace('__ATLAS_TOPIC_DATA__', onDemand ?
+    'vocab:' + model.subarray(0, start).toString('base64') : PANEL_TOPICS)
   let encoded: string | undefined
   return {
     reader: new PanelReader(), html, version: ATLAS_VERSION,
+    topicRows(version: string, indices: number[]) {
+      if (version !== ATLAS_VERSION || indices.some(i => i >= count)) throw Error('请重新打开面板以加载匹配的主题模型。')
+      const rows = Buffer.alloc(indices.length * ROW_BYTES)
+      indices.forEach((i,k) => model.copy(rows, k * ROW_BYTES, start + i * ROW_BYTES, start + (i+1) * ROW_BYTES))
+      return { rows: rows.toString('base64') }
+    },
     page(part: number) {
       encoded ??= gzipSync(html, { level: 2 }).toString('base64')
       const size = 512 * 1024
@@ -52,11 +69,11 @@ const resourceMeta = {
 
 if (require.main === module) serveStdio(() => {
   const server = new McpServer({ name: 'agentatlas', title: 'AgentAtlas', version: ATLAS_VERSION, icons })
-  let active = codexPanel()
+  let active = codexPanel(true)
   let installed = ATLAS_VERSION, checked = 0
   const updates = new Updater('codex', ATLAS_VERSION, hotInstall(__filename, 'codex', () => active,
     async (bundle: { codexPanel: typeof codexPanel }) => {
-      const next = bundle.codexPanel()
+      const next = bundle.codexPanel(true)
       if (!next.html.includes('<title>AgentAtlas</title>') || !next.page(0).chunk) throw Error('新版面板资源不完整。')
       return next
     }, next => { active = next; installed = next.version }), join(dirname(__filename), '.updates-disabled'))
@@ -91,7 +108,8 @@ if (require.main === module) serveStdio(() => {
   }, async ({ request }, context) => {
     const thread = context.mcpReq._meta?.threadId
     try {
-      const packet = await active.reader.handle(request, typeof thread === 'string' ? thread : undefined)
+      const packet = request.method === 'topicRows' ? active.topicRows(request.version,request.indices) :
+        await active.reader.handle(request, typeof thread === 'string' ? thread : undefined)
       if (Date.now() - checked > 20000) {
         checked = Date.now()
         installed = await installedVersion(__filename, 'codex').catch(() => active.version)

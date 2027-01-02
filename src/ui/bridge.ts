@@ -68,6 +68,10 @@ export async function currentThread(): Promise<Catalog> {
   throw new Error('只能在 Codex 面板中定位当前对话。')
 }
 export async function topicWeights() {
+  if (ATLAS_PANEL) {
+    const data = document.getElementById('topics')!.textContent!
+    if (data.startsWith('vocab:')) return { vocab: decodeBase64(data.slice(6)), read: (await import('./panel.ts')).readRows }
+  }
   if (panel || standalone) return decodeBase64(document.getElementById('topics')!.textContent!)
   if (api) return new Uint8Array(await host<ArrayBuffer>({ method: 'topics' }))
   const response = await fetch('/topics.bin')

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { demo } from '../core/demo.ts'
 import { TopicEncoder } from '../core/topicEncoder.ts'
+import { PanelTopics } from '../core/panelTopics.ts'
 import { clean } from '../core/sanitize.ts'
 import { WindowReader, type Position } from '../core/segments.ts'
 import { readDirectionPage, type DirectionPage, type Statement } from '../core/directionFacts.ts'
@@ -8,9 +9,11 @@ import { EMPTY_CATALOG, brief, projectHandle, versionOf, type Catalog, type Segm
 import { currentThread, extension, panel, pick, recall, remember, request, standalone, topicWeights } from './bridge.ts'
 
 // Share only the local weights. A failed read can be retried on the next open.
-let model: Promise<TopicEncoder | undefined> | undefined
+type Model = TopicEncoder | PanelTopics
+let model: Promise<Model | undefined> | undefined
 function loadModel() {
-  return model ??= topicWeights().then(bytes => new TopicEncoder(bytes)).catch(() => {
+  return model ??= topicWeights().then(data => data instanceof Uint8Array
+    ? new TopicEncoder(data) : new PanelTopics(data.vocab, data.read)).catch(() => {
     model = undefined
     return undefined
   })
@@ -21,7 +24,7 @@ export function useSource(recover: boolean) {
   const [resume] = useState(window.atlasResume)
   const [catalog, setCatalog] = useState<Catalog>(EMPTY_CATALOG)
   const [segment, setSegment] = useState<Segment>(demo)
-  const [topicModel, setModel] = useState<TopicEncoder>()
+  const [topicModel, setModel] = useState<Model>()
   const [position, setPosition] = useState<Position>()
   const [imports, setImports] = useState<Session[]>(resume?.imports || [])
   const [watch, setWatch] = useState(true)

@@ -1,20 +1,23 @@
 // Offline subset of MinishLab Blink (see assets/topics.LICENSE.txt).
 // Only the vocabulary and weights are shared. Never cache conversation text
 // or sentence vectors across projects, sessions, or replay boundaries.
+export const ROW_BYTES = 68
 export class TopicEncoder {
   private vocabulary = new Map<string, number>()
   private rows: Int8Array
   private longest = 1
+  private readonly lookup?: (index: number) => Int8Array | undefined
 
-  constructor(data: Uint8Array) {
+  constructor(data: Uint8Array, lookup?: (index: number) => Int8Array | undefined) {
+    this.lookup = lookup
     const read = new DataView(data.buffer, data.byteOffset, data.byteLength)
     const start = 8 + read.getUint32(4, true)
     const words = new TextDecoder().decode(data.subarray(8, start)).split('\n')
-    if (read.getUint32(0) !== 0x41545132 || start + 68 * words.length !== data.length)
+    if (read.getUint32(0) !== 0x41545132 || start + (lookup ? 0 : ROW_BYTES * words.length) !== data.length)
       throw new Error('内置主题模型格式不符')
     this.rows = new Int8Array(data.buffer, data.byteOffset + start)
     words.forEach((word, i) => {
-      this.vocabulary.set(word, 68 * i)
+      this.vocabulary.set(word, i)
       this.longest = Math.max(this.longest, word.length)
     })
   }
@@ -42,10 +45,13 @@ export class TopicEncoder {
   embed(text: string) {
     const sum = new Float32Array(256)
     for (const token of this.tokens(text)) {
-      const at = this.vocabulary.get(token)!
+      const index = this.vocabulary.get(token)!
+      const row = this.lookup ? this.lookup(index) : this.rows
+      if (!row) continue
+      const at = this.lookup ? 0 : index * ROW_BYTES
       for (let k = 0; k < 64; k++) {
-        const indices = this.rows[at + 4 + k]
-        for (let j = 0; j < 4; j++) sum[k*4+j] += this.rows[at + ((indices >> (2*j)) & 3)]
+        const indices = row[at + 4 + k]
+        for (let j = 0; j < 4; j++) sum[k*4+j] += row[at + ((indices >> (2*j)) & 3)]
       }
     }
     // Normalizing the sum is equivalent to mean pooling followed by L2.

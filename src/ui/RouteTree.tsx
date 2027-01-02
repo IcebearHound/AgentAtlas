@@ -233,8 +233,9 @@ function StageBranch({ node, stage, latest, index, attrs, active, pick, inspect,
       {stage.time && <time>{shortDate(stage.time)}</time>}
       {node.side && <span className="stage-side" title={node.side}>侧聊 · {brief(node.side,20)}</span>}
       <span className="stage-state"><Mark state={status === r?.state ? 'retest' : d.state}/>{status}</span>
-      {reading && <button className="stage-topic" onClick={summary} title={'查看主题小结：'+reading.title}>
-        {brief(reading.title,15)} · 小结<ChevronRight size={13}/>
+      {reading && <button className="stage-topic" onClick={summary} title={'查看主题小结：'+reading.title}
+        aria-label={'查看主题小结：'+reading.title}>
+        <span>{brief(reading.title,15)} · </span>小结<ChevronRight size={13}/>
       </button>}
     </div>
     <div className="stage-body">
@@ -389,7 +390,11 @@ export function RouteTree({ map, term, clearSearch, position, move, inspect, sin
     if (!knot || !box) return
     const bounds = knot.getBoundingClientRect(), view = box.getBoundingClientRect()
     if (center || bounds.top < view.top || bounds.bottom > view.bottom) {
-      box.scrollTop += bounds.top - view.top - Math.max(12,(view.height - bounds.height)*.58)
+      const desired = box.scrollTop + bounds.top - view.top - Math.max(12,(view.height - bounds.height)*.58)
+      // A short tree may overflow by just the footer. Keep the heading intact
+      // if the latest stage is already visible from the very top.
+      const bottom = box.scrollTop + bounds.bottom - view.top
+      box.scrollTop = center && bottom <= view.height - 6 ? 0 : desired
     }
   }
   const pause = () => {

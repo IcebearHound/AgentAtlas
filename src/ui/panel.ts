@@ -1,5 +1,5 @@
 import { App } from '@modelcontextprotocol/ext-apps'
-import { BUILD_KEY, PACKET_KEY, READ_TOOL, type PanelPacket, type PanelRequest } from '../core/panel.ts'
+import { BUILD_KEY, PACKET_KEY, READ_TOOL, type PanelPacket, type PanelRequest, type TopicRequest } from '../core/panel.ts'
 import type { Response as AtlasResponse } from '../core/types.ts'
 import { decodeBase64 } from './base64.ts'
 
@@ -32,7 +32,7 @@ function connect() {
   return window.atlasConnection
 }
 
-async function call(app: App, request: PanelRequest) {
+async function call(app: App, request: PanelRequest | TopicRequest) {
   const result = await app.callServerTool({ name: READ_TOOL, arguments: { request } }, { timeout: 25000 })
   const packet = result._meta?.[PACKET_KEY] as PanelPacket | undefined
   const build = result._meta?.[BUILD_KEY]
@@ -43,6 +43,12 @@ async function call(app: App, request: PanelRequest) {
   if (!packet) throw new Error('未收到面板数据，请检查 Codex 中的 agentatlas 服务是否已启用。')
   if ('error' in packet) throw new Error(packet.error)
   return packet
+}
+
+export async function readRows(indices: number[]) {
+  const response = await call(await connect(), { method: 'topicRows', version: ATLAS_VERSION, indices })
+  if (!('rows' in response)) throw Error('主题模型未返回权重。')
+  return decodeBase64(response.rows)
 }
 
 export async function readPanel(request: PanelRequest): Promise<AtlasResponse> {
