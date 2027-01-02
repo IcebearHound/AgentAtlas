@@ -38,12 +38,14 @@ const currentUri = panelUri(ATLAS_VERSION)
 // Older hot-update hosts call codexPanel() with no argument and cannot
 // dispatch topicRows. Give those hosts the original self-contained page.
 export function codexPanel(onDemand = false) {
-  const model = Buffer.from(PANEL_TOPICS, 'base64')
+  // esbuild replaces each occurrence with the full model; embed it only once.
+  const topicData = PANEL_TOPICS
+  const model = Buffer.from(topicData, 'base64')
   const start = 8 + model.readUInt32LE(4)
   const count = (model.length - start) / ROW_BYTES
   if (!Number.isInteger(count) || count < 1) throw Error('主题模型格式错误。')
   const html = PANEL_HTML.replace('__ATLAS_TOPIC_DATA__', onDemand ?
-    'vocab:' + model.subarray(0, start).toString('base64') : PANEL_TOPICS)
+    'vocab:' + model.subarray(0, start).toString('base64') : topicData)
   let encoded: string | undefined
   return {
     reader: new PanelReader(), html, version: ATLAS_VERSION,

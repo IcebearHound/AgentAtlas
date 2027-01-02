@@ -59,7 +59,9 @@ try {
   const config = await readFile(join(home,'config.toml'), 'utf8')
   assert.match(config, /project_root_markers/)
   assert.equal((config.match(/\[mcp_servers\.agentatlas\]/g)||[]).length, 1)
-  assert.ok((await readFile(entry)).equals(await readFile('dist/agentatlas-mcp.cjs')))
+  const installed = await readFile(entry)
+  assert.ok(installed.equals(await readFile('dist/agentatlas-mcp.cjs')))
+  assert.ok(installed.length < 10 * 1024 * 1024, 'Check for duplicate embedded model data: ' + installed.length)
   server = spawn(bin, ['app-server', '--stdio'], options)
   server.stderr.resume()
   createInterface({input:server.stdout}).on('line', line => {
